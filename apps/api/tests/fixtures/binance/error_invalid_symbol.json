@@ -1,0 +1,9 @@
+{
+  "_fixture": "TEST FIXTURE ONLY. Recorded Binance response for unit tests. Not live market data; never serve it to users.",
+  "_request": "GET /api/v3/klines?symbol=NOPEUSDT&interval=1h&limit=5",
+  "_recorded_at": "2026-12-01T13:55:22Z",
+  "response": {
+    "code": -1121,
+    "msg": "Invalid symbol."
+  }
+}

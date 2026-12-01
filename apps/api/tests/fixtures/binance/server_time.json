@@ -1,0 +1,8 @@
+{
+  "_fixture": "TEST FIXTURE ONLY. Recorded Binance response for unit tests. Not live market data; never serve it to users.",
+  "_request": "GET /api/v3/time",
+  "_recorded_at": "2026-12-01T13:55:22Z",
+  "response": {
+    "serverTime": 1796133318549
+  }
+}

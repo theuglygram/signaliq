@@ -4,3 +4,5 @@ pydantic-settings
 httpx
 pytest
 ruff
+pandas
+numpy

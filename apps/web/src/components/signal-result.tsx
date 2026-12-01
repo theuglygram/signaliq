@@ -126,9 +126,11 @@ export function SignalResult({ result }: { result: ParsedSignal }) {
   const directionClass =
     result.direction === "BUY" ? "text-up" : result.direction === "SELL" ? "text-down" : "";
 
+  const marketPending = result.entry_source === "market_pending";
+
   const badge = result.complete ? (
-    <span className="rounded border border-up/40 bg-up-soft px-2 py-0.5 text-[11px] text-up">
-      Complete
+    <span className="rounded border border-line-strong bg-panel-raised px-2 py-0.5 text-[11px] text-ink">
+      Ready for analysis
     </span>
   ) : (
     <span
@@ -172,7 +174,14 @@ export function SignalResult({ result }: { result: ParsedSignal }) {
         </Row>
         <Row label="Entry">
           {result.entry !== null ? (
-            <span className="num">{price(result.entry, decimals)}</span>
+            <span className="num">
+              {price(result.entry, decimals)}
+              {marketPending && (
+                <span className="ml-2 font-sans text-xs text-ink-faint">live price</span>
+              )}
+            </span>
+          ) : marketPending ? (
+            <span className="text-ink">Current market price (read when analysed)</span>
           ) : result.entry_range ? (
             <span className="num text-warn">
               {price(result.entry_range[0], decimals)} – {price(result.entry_range[1], decimals)}
@@ -200,6 +209,8 @@ export function SignalResult({ result }: { result: ParsedSignal }) {
                 <span className="font-sans text-xs text-ink-faint">$ needs lot size</span>
               )}
             </span>
+          ) : marketPending && result.entry === null ? (
+            <span className="text-ink-muted">calculated from live price</span>
           ) : (
             <span className="text-ink-faint">not calculated</span>
           )}
@@ -209,7 +220,7 @@ export function SignalResult({ result }: { result: ParsedSignal }) {
       <div className="border-b border-line px-4 py-3">
         <p className="mb-2 text-xs text-ink-faint">Take-profit</p>
         {result.take_profits.length === 0 ? (
-          <p className="text-[13px] text-ink-faint">None given</p>
+          <p className="text-[13px] text-ink-muted">None given: you choose your exit</p>
         ) : (
           <table className="num w-full text-[13px]">
             <thead>

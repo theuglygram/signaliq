@@ -59,6 +59,8 @@ describe("AnalyzeWorkspace", () => {
           },
           lot_size: 0.5,
           entry: 58000,
+          entry_source: "stated",
+          entry_resolved_price: null,
           entry_range: null,
           stop_loss: 59400,
           take_profits: [],
@@ -74,6 +76,6 @@ describe("AnalyzeWorkspace", () => {
     );
 
     expect(await screen.findByText("−$700.00")).toBeTruthy();
-    expect(screen.getByText("Complete")).toBeTruthy();
+    expect(screen.getByText("Ready for analysis")).toBeTruthy();
   });
 });

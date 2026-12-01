@@ -213,14 +213,8 @@ class _Parser:
             return direction, None, phrase_end
         if types:
             return direction, types[0], phrase_end
-
-        self._note(
-            "market_order_assumed",
-            "No STOP or LIMIT given, so this is read as a MARKET order at the quoted "
-            "entry. Whether that entry is near the current price can only be checked "
-            "once market data is available (Step 3).",
-            "order_type",
-        )
+        # No STOP/LIMIT: a MARKET order. The note depends on whether an entry is stated,
+        # so it is added in run().
         return direction, "MARKET", phrase_end
 
     def _stop_loss(self) -> Decimal | None:
@@ -339,10 +333,31 @@ class _Parser:
                 "Label them (Entry, SL, TP, Lot) if they matter.",
             )
 
-        # Missing fields: skip when the value was present but unreadable or conflicting,
-        # since that already produced a more specific error.
-        if entry is None and entry_range is None and self._absent("entry"):
-            self._error("missing_entry", "No entry price found.", "entry")
+        # Entry: a MARKET order without a price is valid; it enters at the live price.
+        entry_source = None
+        if entry is not None or entry_range is not None:
+            entry_source = "stated"
+            if order_type == "MARKET":
+                self._note(
+                    "market_order_assumed",
+                    "No STOP or LIMIT given, so this is read as a MARKET order. The stated "
+                    "entry will be compared with the live price when analysed.",
+                    "order_type",
+                )
+        elif order_type == "MARKET" and self._absent("entry"):
+            entry_source = "market_pending"
+            self._note(
+                "market_entry_pending",
+                "Market order: entry will be the live market price when analysed.",
+                "entry",
+            )
+        elif self._absent("entry"):
+            # Skip when the value was present but unreadable or conflicting, since that
+            # already produced a more specific error.
+            message = "No entry price found."
+            if order_type in ("BUY_STOP", "SELL_STOP", "BUY_LIMIT", "SELL_LIMIT"):
+                message = f"No entry price found. A {order_type.replace('_', ' ')} order needs one."
+            self._error("missing_entry", message, "entry")
         if stop_loss is None and self._absent("stop_loss"):
             self._error(
                 "missing_stop_loss",
@@ -358,7 +373,8 @@ class _Parser:
         if not tp_prices and "take_profits" not in self.ambiguous_fields:
             self._note(
                 "missing_take_profit",
-                "No take-profit given. That's allowed; TP suggestions arrive in a later step.",
+                "No take-profit given. You'll choose your own exit; the analysis will show "
+                "the odds and profit at a range of exit levels.",
                 "take_profits",
             )
 
@@ -376,86 +392,7 @@ class _Parser:
                 f"uses ({instrument.price_decimals}). Check for typos.",
             )
 
-        # Static side checks: no market data needed.
-        sl_ok = False
-        low = entry if entry is not None else (entry_range[0] if entry_range else None)
-        high = entry if entry is not None else (entry_range[1] if entry_range else None)
-        if direction and stop_loss is not None and low is not None and high is not None:
-            if entry is not None and stop_loss == entry:
-                self._error(
-                    "stop_loss_equals_entry",
-                    "Stop-loss equals the entry price.",
-                    "stop_loss",
-                )
-            elif direction == "SELL" and stop_loss <= high:
-                self._error(
-                    "stop_loss_wrong_side",
-                    f"For a SELL, the stop-loss ({_fmt(stop_loss)}) must be above the "
-                    f"entry ({_fmt(high)}).",
-                    "stop_loss",
-                )
-            elif direction == "BUY" and stop_loss >= low:
-                self._error(
-                    "stop_loss_wrong_side",
-                    f"For a BUY, the stop-loss ({_fmt(stop_loss)}) must be below the "
-                    f"entry ({_fmt(low)}).",
-                    "stop_loss",
-                )
-            else:
-                sl_ok = True
-
-        risk_points = None
-        risk_usd = None
-        if sl_ok and entry is not None and stop_loss is not None:
-            risk_points = abs(entry - stop_loss)
-            if lot_size is not None and instrument is not None:
-                risk_usd = (risk_points * lot_size * instrument.contract_size).quantize(
-                    _CENT, ROUND_HALF_UP
-                )
-
-        take_profits: list[TakeProfit] = []
-        for i, tp in enumerate(tp_prices, start=1):
-            tp_ok = True
-            if direction and low is not None and high is not None:
-                if direction == "SELL" and tp >= low:
-                    tp_ok = False
-                    self._error(
-                        "take_profit_wrong_side",
-                        f"For a SELL, TP{i} ({_fmt(tp)}) must be below the entry ({_fmt(low)}).",
-                        "take_profits",
-                    )
-                elif direction == "BUY" and tp <= high:
-                    tp_ok = False
-                    self._error(
-                        "take_profit_wrong_side",
-                        f"For a BUY, TP{i} ({_fmt(tp)}) must be above the entry ({_fmt(high)}).",
-                        "take_profits",
-                    )
-            reward_points = reward_usd = rr = None
-            if tp_ok and entry is not None and direction:
-                reward_points = abs(tp - entry)
-                if lot_size is not None and instrument is not None:
-                    reward_usd = (reward_points * lot_size * instrument.contract_size).quantize(
-                        _CENT, ROUND_HALF_UP
-                    )
-                if risk_points:
-                    rr = (reward_points / risk_points).quantize(_CENT, ROUND_HALF_UP)
-            take_profits.append(
-                TakeProfit(
-                    index=i,
-                    price=tp,
-                    reward_points=reward_points,
-                    reward_usd=reward_usd,
-                    risk_reward=rr,
-                )
-            )
-
-        complete = (
-            not self.errors
-            and None not in (direction, order_type, instrument, entry, stop_loss, lot_size)
-        )
-
-        return ParsedSignal(
+        signal = ParsedSignal(
             direction=direction,
             order_type=order_type,
             instrument=(
@@ -471,18 +408,156 @@ class _Parser:
             ),
             lot_size=lot_size,
             entry=entry,
+            entry_source=entry_source,
             entry_range=entry_range,
             stop_loss=stop_loss,
-            take_profits=take_profits,
-            risk_points=risk_points,
-            risk_usd=risk_usd,
+            take_profits=[TakeProfit(index=i, price=tp) for i, tp in enumerate(tp_prices, 1)],
             errors=self.errors,
             warnings=self.warnings,
             notes=self.notes,
-            complete=complete,
         )
+        return _evaluate(signal)
+
+
+# -- price-dependent checks (shared by parsing and resolve_market_entry) -------------
+
+_SIDE_CODES = {"stop_loss_equals_entry", "stop_loss_wrong_side", "take_profit_wrong_side"}
+
+
+def _evaluate(s: ParsedSignal) -> ParsedSignal:
+    """Run the SL/TP side checks and compute risk/reward, given whatever entry is known.
+
+    Pure and idempotent: earlier side-check errors are replaced, not duplicated. For a
+    market_pending signal without a resolved price, the checks are skipped and all
+    risk/reward figures stay null.
+    """
+    errors = [e for e in s.errors if e.code not in _SIDE_CODES]
+    direction, entry, sl = s.direction, s.entry, s.stop_loss
+    live = s.entry_source == "market_pending"
+    price_name = "the live price" if live else "the entry"
+
+    if entry is not None:
+        low = high = entry
+    elif s.entry_range:
+        low, high = s.entry_range
+    else:
+        low = high = None
+
+    sl_ok = False
+    if direction and sl is not None and low is not None and high is not None:
+        if entry is not None and sl == entry:
+            errors.append(
+                Issue(
+                    code="stop_loss_equals_entry",
+                    message=f"Stop-loss equals {price_name} ({_fmt(entry)}).",
+                    field="stop_loss",
+                )
+            )
+        elif direction == "SELL" and sl <= high:
+            message = (
+                f"SL {_fmt(sl)} is below the live price {_fmt(high)} for a SELL; "
+                "a SELL needs its stop-loss above the price."
+                if live
+                else f"For a SELL, the stop-loss ({_fmt(sl)}) must be above the entry ({_fmt(high)})."
+            )
+            errors.append(Issue(code="stop_loss_wrong_side", message=message, field="stop_loss"))
+        elif direction == "BUY" and sl >= low:
+            message = (
+                f"SL {_fmt(sl)} is above the live price {_fmt(low)} for a BUY; "
+                "a BUY needs its stop-loss below the price."
+                if live
+                else f"For a BUY, the stop-loss ({_fmt(sl)}) must be below the entry ({_fmt(low)})."
+            )
+            errors.append(Issue(code="stop_loss_wrong_side", message=message, field="stop_loss"))
+        else:
+            sl_ok = True
+
+    size = (
+        s.lot_size * s.instrument.contract_size
+        if s.lot_size is not None and s.instrument is not None
+        else None
+    )
+    risk_points = risk_usd = None
+    if sl_ok and entry is not None and sl is not None:
+        risk_points = abs(entry - sl)
+        if size is not None:
+            risk_usd = (risk_points * size).quantize(_CENT, ROUND_HALF_UP)
+
+    take_profits: list[TakeProfit] = []
+    for tp in s.take_profits:
+        tp_ok = True
+        if direction and low is not None and high is not None:
+            if direction == "SELL" and tp.price >= low:
+                tp_ok = False
+                errors.append(
+                    Issue(
+                        code="take_profit_wrong_side",
+                        message=f"For a SELL, TP{tp.index} ({_fmt(tp.price)}) must be below "
+                        f"{price_name} ({_fmt(low)}).",
+                        field="take_profits",
+                    )
+                )
+            elif direction == "BUY" and tp.price <= high:
+                tp_ok = False
+                errors.append(
+                    Issue(
+                        code="take_profit_wrong_side",
+                        message=f"For a BUY, TP{tp.index} ({_fmt(tp.price)}) must be above "
+                        f"{price_name} ({_fmt(high)}).",
+                        field="take_profits",
+                    )
+                )
+        reward_points = reward_usd = rr = None
+        if tp_ok and entry is not None and direction:
+            reward_points = abs(tp.price - entry)
+            if size is not None:
+                reward_usd = (reward_points * size).quantize(_CENT, ROUND_HALF_UP)
+            if risk_points:
+                rr = (reward_points / risk_points).quantize(_CENT, ROUND_HALF_UP)
+        take_profits.append(
+            TakeProfit(
+                index=tp.index,
+                price=tp.price,
+                reward_points=reward_points,
+                reward_usd=reward_usd,
+                risk_reward=rr,
+            )
+        )
+
+    has_entry = entry is not None or (live and s.entry_range is None)
+    complete = (
+        not errors
+        and has_entry
+        and None not in (direction, s.order_type, s.instrument, sl, s.lot_size)
+    )
+    return s.model_copy(
+        update={
+            "errors": errors,
+            "risk_points": risk_points,
+            "risk_usd": risk_usd,
+            "take_profits": take_profits,
+            "complete": complete,
+        }
+    )
 
 
 def parse_signal(text: str) -> ParsedSignal:
     """Parse free-text signal into structured fields. Never raises on bad input."""
     return _Parser(text).run()
+
+
+def resolve_market_entry(parsed: ParsedSignal, live_price: Decimal) -> ParsedSignal:
+    """Fill a market_pending signal's entry with a live price and re-run the checks.
+
+    Pure: no network access; the caller supplies the price. Returns a new model with
+    entry and entry_resolved_price set, entry_source still "market_pending", risk and
+    reward recalculated, and SL/TP side errors added if the price makes them invalid.
+    """
+    if parsed.entry_source != "market_pending":
+        raise ValueError("resolve_market_entry only applies to market_pending signals")
+    price = Decimal(live_price)
+    if not price.is_finite() or price <= 0:
+        raise ValueError(f"live price must be a positive number, got {live_price!r}")
+    return _evaluate(
+        parsed.model_copy(update={"entry": price, "entry_resolved_price": price})
+    )

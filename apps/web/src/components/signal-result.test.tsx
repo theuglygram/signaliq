@@ -22,6 +22,8 @@ const valid: ParsedSignal = {
   instrument: btc,
   lot_size: 0.5,
   entry: 58000,
+  entry_source: "stated",
+  entry_resolved_price: null,
   entry_range: null,
   stop_loss: 59400,
   take_profits: [
@@ -41,6 +43,8 @@ const invalid: ParsedSignal = {
   instrument: btc,
   lot_size: 0.5,
   entry: 58000,
+  entry_source: "stated",
+  entry_resolved_price: null,
   entry_range: null,
   stop_loss: null,
   take_profits: [],
@@ -57,11 +61,44 @@ const invalid: ParsedSignal = {
   notes: [
     {
       code: "missing_take_profit",
-      message: "No take-profit given. That's allowed; TP suggestions arrive in a later step.",
+      message:
+        "No take-profit given. You'll choose your own exit; the analysis will show the odds and profit at a range of exit levels.",
       field: "take_profits",
     },
   ],
   complete: false,
+};
+
+// Shape of the real response for "Buy/Long Gold, Market order, Lot: 0.1, SL: 3585".
+const marketPending: ParsedSignal = {
+  direction: "BUY",
+  order_type: "MARKET",
+  instrument: {
+    symbol: "XAUUSD",
+    display_name: "Gold / US Dollar",
+    price_decimals: 2,
+    contract_size: 100,
+    contract_size_assumed: true,
+  },
+  lot_size: 0.1,
+  entry: null,
+  entry_source: "market_pending",
+  entry_resolved_price: null,
+  entry_range: null,
+  stop_loss: 3585,
+  take_profits: [],
+  risk_points: null,
+  risk_usd: null,
+  errors: [],
+  warnings: [],
+  notes: [
+    {
+      code: "market_entry_pending",
+      message: "Market order: entry will be the live market price when analysed.",
+      field: "entry",
+    },
+  ],
+  complete: true,
 };
 
 describe("SignalResult", () => {
@@ -69,7 +106,7 @@ describe("SignalResult", () => {
     render(<SignalResult result={valid} />);
 
     expect(screen.getByRole("heading", { name: "What I understood" })).toBeTruthy();
-    expect(screen.getByText("Complete")).toBeTruthy();
+    expect(screen.getByText("Ready for analysis")).toBeTruthy();
     expect(screen.getByText("SELL STOP")).toBeTruthy();
     expect(screen.getByText("BTCUSD")).toBeTruthy();
     expect(screen.getByText("58,000.00")).toBeTruthy();
@@ -90,8 +127,23 @@ describe("SignalResult", () => {
     expect(within(alert).getByText("Errors")).toBeTruthy();
     expect(within(alert).getByText(/No stop-loss found/)).toBeTruthy();
     expect(screen.getByText("not calculated")).toBeTruthy();
-    expect(screen.getByText("None given")).toBeTruthy();
-    expect(screen.getByText(/TP suggestions arrive in a later step/)).toBeTruthy();
-    expect(screen.queryByText("Complete")).toBeNull();
+    expect(screen.getByText("None given: you choose your exit")).toBeTruthy();
+    expect(screen.getByText(/You'll choose your own exit/)).toBeTruthy();
+    expect(screen.queryByText("Ready for analysis")).toBeNull();
+  });
+
+  it("shows a market order without a price as ready, with the entry read live", () => {
+    render(<SignalResult result={marketPending} />);
+
+    expect(screen.getByText("Ready for analysis")).toBeTruthy();
+    expect(screen.queryByText("Can't use yet")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Current market price (read when analysed)")).toBeTruthy();
+    expect(screen.getByText("calculated from live price")).toBeTruthy();
+    expect(screen.queryByText("not calculated")).toBeNull();
+    const noTp = screen.getByText("None given: you choose your exit");
+    expect(noTp.className).not.toMatch(/text-down|text-warn/);
+    expect(screen.getByText("MARKET BUY")).toBeTruthy();
+    expect(screen.getByText("3,585.00")).toBeTruthy();
   });
 });

@@ -9,7 +9,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import Settings, get_settings
+from app.errors import AppError
 from app.logging_setup import request_id_var, setup_logging
+from app.market.router import router as markets_router
+from app.market.service import MarketDataService
 from app.signals.router import router as signals_router
 
 logger = logging.getLogger("signaliq.api")
@@ -64,17 +67,32 @@ def _register_exception_handlers(app: FastAPI) -> None:
         ]
         return _error_response(422, "validation_error", "Request validation failed", request, details)
 
+    @app.exception_handler(AppError)
+    async def app_error_handler(request: Request, exc: AppError):
+        if exc.status_code >= 500:
+            logger.warning(
+                "app error", extra={"code": exc.code, "path": request.url.path, "error": exc.message}
+            )
+        return _error_response(
+            exc.status_code, exc.code, exc.message, request, exc.details, exc.headers
+        )
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
         logger.exception("Unhandled error", extra={"path": request.url.path})
         return _error_response(500, "internal_error", "Internal server error", request)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, market_service: MarketDataService | None = None
+) -> FastAPI:
     settings = settings or get_settings()
     setup_logging(settings.log_level)
 
     app = FastAPI(title=settings.app_name, version=settings.version)
+    app.state.settings = settings
+    # None = built lazily on first /markets request (see app.market.router).
+    app.state.market_service = market_service
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
@@ -121,6 +139,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"name": settings.app_name, "version": settings.version}
 
     app.include_router(signals_router)
+    app.include_router(markets_router)
 
     return app
 

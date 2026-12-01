@@ -28,6 +28,9 @@ export type ParsedSignal = {
   instrument: InstrumentInfo | null;
   lot_size: number | null;
   entry: number | null;
+  /** "market_pending": MARKET order with no price; entry is the live price when analysed. */
+  entry_source: "stated" | "market_pending" | null;
+  entry_resolved_price: number | null;
   entry_range: [number, number] | null;
   stop_loss: number | null;
   take_profits: TakeProfit[];

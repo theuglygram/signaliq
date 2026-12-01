@@ -1,0 +1,9 @@
+{
+  "_fixture": "TEST FIXTURE ONLY. Recorded Binance response for unit tests. Not live market data; never serve it to users.",
+  "_request": "GET /api/v3/ticker/price?symbol=BTCUSDT",
+  "_recorded_at": "2026-12-01T13:55:22Z",
+  "response": {
+    "symbol": "BTCUSDT",
+    "price": "60683.80000000"
+  }
+}

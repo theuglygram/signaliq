@@ -7,6 +7,9 @@ from pydantic import BaseModel, Field, PlainSerializer
 Num = Annotated[Decimal, PlainSerializer(float, return_type=float, when_used="json")]
 
 Direction = Literal["BUY", "SELL"]
+# "stated": the signal gives an entry price (or range).
+# "market_pending": a MARKET order with no price; entry is the live price at analysis time.
+EntrySource = Literal["stated", "market_pending"]
 OrderType = Literal["MARKET", "BUY_STOP", "SELL_STOP", "BUY_LIMIT", "SELL_LIMIT"]
 
 
@@ -40,6 +43,11 @@ class ParsedSignal(BaseModel):
     instrument: InstrumentInfo | None = None
     lot_size: Num | None = None
     entry: Num | None = None
+    entry_source: EntrySource | None = None
+    entry_resolved_price: Num | None = Field(
+        default=None,
+        description="Live price used as the entry of a market_pending signal, once resolved.",
+    )
     entry_range: list[Num] | None = Field(
         default=None, description="[low, high] when the signal gives an entry range."
     )

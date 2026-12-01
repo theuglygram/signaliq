@@ -3,6 +3,8 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+# Local market-data cache (apps/api/.cache/candles.db)
+.cache/
 
 # Node / Next.js
 node_modules/
