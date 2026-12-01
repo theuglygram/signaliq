@@ -1,0 +1,82 @@
+@import "tailwindcss";
+
+/*
+ * SignalIQ design tokens.
+ * Raw values live on :root so they can be used in plain CSS; @theme maps them
+ * into Tailwind utilities (bg-canvas, text-ink-muted, border-line, text-up, ...).
+ */
+:root {
+  /* Surfaces, darkest to lightest */
+  --siq-canvas: #08090b;
+  --siq-panel: #0e1013;
+  --siq-panel-raised: #14171b;
+  --siq-inset: #0a0c0e;
+
+  /* Lines */
+  --siq-line: #1c2026;
+  --siq-line-strong: #2a3038;
+
+  /* Text */
+  --siq-ink: #e4e7eb;
+  --siq-ink-muted: #8a929c;
+  --siq-ink-faint: #555c66;
+
+  /* Market accents: used sparingly, only for meaning */
+  --siq-up: #2ebd85;
+  --siq-up-soft: rgb(46 189 133 / 0.12);
+  --siq-down: #e5484d;
+  --siq-down-soft: rgb(229 72 77 / 0.12);
+  --siq-warn: #c9a227;
+
+  /* Focus ring */
+  --siq-focus: #3d7eff;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--siq-canvas);
+  --color-panel: var(--siq-panel);
+  --color-panel-raised: var(--siq-panel-raised);
+  --color-inset: var(--siq-inset);
+  --color-line: var(--siq-line);
+  --color-line-strong: var(--siq-line-strong);
+  --color-ink: var(--siq-ink);
+  --color-ink-muted: var(--siq-ink-muted);
+  --color-ink-faint: var(--siq-ink-faint);
+  --color-up: var(--siq-up);
+  --color-up-soft: var(--siq-up-soft);
+  --color-down: var(--siq-down);
+  --color-down-soft: var(--siq-down-soft);
+  --color-warn: var(--siq-warn);
+  --color-focus: var(--siq-focus);
+
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-jetbrains-mono);
+}
+
+html,
+body {
+  background: var(--siq-canvas);
+  color: var(--siq-ink);
+}
+
+body {
+  font-family: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* Numbers: tabular figures so columns line up */
+.num {
+  font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection {
+  background: rgb(61 126 255 / 0.35);
+}
+
+:focus-visible {
+  outline: 1px solid var(--siq-focus);
+  outline-offset: 2px;
+}

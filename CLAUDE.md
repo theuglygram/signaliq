@@ -54,13 +54,36 @@ If activation is blocked by execution policy:
 
 Settings use the `SIGNALIQ_` env prefix; see `apps/api/.env.example`.
 
-### Web (`apps/web`, from Step 1.2)
+### Web (`apps/web`)
 
 ```powershell
 cd apps/web
-npm install
-npm run lint
-npm test
-npm run build
+npm install                                  # first time / after dependency changes
+Copy-Item .env.example .env.local            # optional; default API URL is http://localhost:8000
+npm run lint                                 # ESLint
+npm test                                     # Vitest, single run
+npm run test:watch                           # Vitest, watch mode
+npm run build                                # production build (also type-checks)
 npm run dev                                  # start on http://localhost:3000
 ```
+
+`NEXT_PUBLIC_API_URL` is inlined at build time; restart `npm run dev` after changing it.
+
+Next.js 16 with Cache Components; read `apps/web/AGENTS.md` and the bundled docs in
+`apps/web/node_modules/next/dist/docs/` before using unfamiliar Next APIs.
+
+Design tokens live in `apps/web/src/app/globals.css` (`--siq-*` variables mapped to
+Tailwind colors such as `bg-panel`, `border-line`, `text-ink-muted`, `text-up`, `text-down`).
+Use the `.num` class (JetBrains Mono, tabular figures) for prices and other numbers.
+
+### Both apps
+
+```powershell
+.\scripts\dev.ps1                            # API on :8000 and web on :3000, each in its own window
+```
+
+The script stops with an error if port 8000 or 3000 is already in use. The API only
+allows CORS from `http://localhost:3000` by default (`SIGNALIQ_CORS_ORIGINS`).
+
+Use `curl.exe` (not `Invoke-WebRequest`, which hangs here) for HTTP checks, e.g.
+`curl.exe http://localhost:8000/health`.
