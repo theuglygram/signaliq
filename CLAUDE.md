@@ -35,6 +35,35 @@ It never executes trades and never connects to a trading account.
 6. Other instruments
 7. Polish
 
+## Current status
+
+- Done: Step 1 (setup), Step 2 (signal parser + "What I understood" panel).
+- Next: Step 3 (BTC market data).
+- No market data is fetched yet. Nothing is stored; the parser is stateless.
+
+## API endpoints
+
+| Method | Path             | Purpose                                                      |
+| ------ | ---------------- | ------------------------------------------------------------ |
+| GET    | `/health`        | `{"status":"ok"}`                                            |
+| GET    | `/version`       | App name and version                                         |
+| POST   | `/signals/parse` | `{"text": str}` (1-2000 chars, not blank) -> `ParsedSignal`  |
+
+Errors always use `{"error": {"code", "message", "request_id", "details"?}}`.
+`/signals/parse` returns 200 even when the signal has problems; check `errors`,
+`warnings`, `notes` and `complete` in the body. 422 only for empty/too-long text.
+
+## Signal parser conventions (`apps/api/app/signals/`)
+
+- Deterministic regex rules; no network calls, no LLM, no market data.
+- Never guess silently: missing direction/instrument/entry/SL and conflicting values
+  are errors; entry ranges, missing lot size and unlabelled numbers are warnings;
+  plain BUY/SELL is reported as MARKET with a note.
+- Money maths uses `Decimal`; values are serialised as JSON numbers.
+- Instruments and contract sizes live in `apps/api/app/instruments.py`. Contract
+  sizes are ASSUMED defaults (`contract_size_assumed: true`) until verified against
+  the broker's contract specification.
+
 ## Commands (PowerShell)
 
 ### API (`apps/api`)

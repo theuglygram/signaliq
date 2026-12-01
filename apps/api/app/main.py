@@ -10,6 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import Settings, get_settings
 from app.logging_setup import request_id_var, setup_logging
+from app.signals.router import router as signals_router
 
 logger = logging.getLogger("signaliq.api")
 
@@ -118,6 +119,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/version")
     async def version() -> dict[str, str]:
         return {"name": settings.app_name, "version": settings.version}
+
+    app.include_router(signals_router)
 
     return app
 
