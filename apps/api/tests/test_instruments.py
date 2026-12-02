@@ -38,6 +38,7 @@ def test_contract_sizes_are_marked_assumed() -> None:
         "BTCUSD": Decimal(1),
         "ETHUSD": Decimal(1),
         "EURUSD": Decimal(100000),
+        "GBPUSD": Decimal(100000),
         "XAUUSD": Decimal(100),
         "XAGUSD": Decimal(5000),
     }

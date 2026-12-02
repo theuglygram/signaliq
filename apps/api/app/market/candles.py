@@ -9,14 +9,24 @@ Numeric choice: OHLCV are float64.
   with Decimal in the signal parser; do not compute account money from these floats
   without converting through Decimal(str(x)).
 
-open_time is int64 epoch milliseconds in UTC (candle OPEN time).
+open_time is int64 epoch milliseconds in UTC (candle OPEN time). For daily candles of
+weekly-session instruments (forex, metals) it is 00:00 UTC of the trading date; see
+app/market/sessions.py.
+
+volume is NaN when the provider does not report volume (Twelve Data forex and metals).
+NaN means "not available", never zero; indicators that need volume return NaN.
 """
+
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 
 from app.market.errors import ProviderBadDataError
 from app.market.timeframes import Timeframe
+
+if TYPE_CHECKING:
+    from app.market.sessions import SessionCalendar
 
 COLUMNS = ["open_time", "open", "high", "low", "close", "volume"]
 PRICE_COLUMNS = ["open", "high", "low", "close"]
@@ -47,10 +57,12 @@ def validate_candles(df: pd.DataFrame, timeframe: Timeframe) -> pd.DataFrame:
         return df
 
     problems: list[str] = []
-    if df[COLUMNS].isna().to_numpy().any():
+    if df[["open_time", *PRICE_COLUMNS]].isna().to_numpy().any():
         problems.append("missing values")
-    if not np.isfinite(df[[*PRICE_COLUMNS, "volume"]].to_numpy()).all():
+    if not np.isfinite(df[PRICE_COLUMNS].to_numpy()).all():
         problems.append("non-finite values")
+    if np.isinf(df["volume"].to_numpy()).any():
+        problems.append("infinite volume")
     if df["open_time"].duplicated().any():
         problems.append("duplicate open times")
     if (df["open_time"] % timeframe.ms != 0).any():
@@ -68,10 +80,19 @@ def validate_candles(df: pd.DataFrame, timeframe: Timeframe) -> pd.DataFrame:
     return df
 
 
-def count_missing(df: pd.DataFrame, timeframe: Timeframe) -> int:
-    """Candles absent between the first and last open time (exchange gaps)."""
+def count_missing(
+    df: pd.DataFrame, timeframe: Timeframe, calendar: "SessionCalendar | None" = None
+) -> int:
+    """Expected candles absent between the first and last open time.
+
+    With a session calendar, slots inside a market closure (weekends) are not expected,
+    so a weekend is never counted as missing data.
+    """
     if len(df) < 2:
         return 0
     first, last = int(df["open_time"].iloc[0]), int(df["open_time"].iloc[-1])
-    expected = (last - first) // timeframe.ms + 1
-    return expected - len(df)
+    if calendar is None:
+        expected = (last - first) // timeframe.ms + 1
+    else:
+        expected = calendar.expected_count(first, last, timeframe)
+    return max(0, expected - len(df))

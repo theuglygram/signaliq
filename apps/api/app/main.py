@@ -8,11 +8,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.analysis.router import router as analysis_router
 from app.config import Settings, get_settings
 from app.errors import AppError
 from app.logging_setup import request_id_var, setup_logging
 from app.market.router import router as markets_router
 from app.market.service import MarketDataService
+from app.odds.router import router as odds_router
 from app.signals.router import router as signals_router
 
 logger = logging.getLogger("signaliq.api")
@@ -140,6 +142,8 @@ def create_app(
 
     app.include_router(signals_router)
     app.include_router(markets_router)
+    app.include_router(analysis_router)
+    app.include_router(odds_router)
 
     return app
 

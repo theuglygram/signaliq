@@ -42,6 +42,24 @@ class CandleFetch:
 
 class MarketDataProvider(ABC):
     name: str
+    # Seconds a fetched latest price may be reused (providers with tight quotas use more).
+    price_ttl_s: float | None = None
+
+    @property
+    def configured(self) -> bool:
+        """False when a required setting (e.g. an API key) is missing."""
+        return True
+
+    def not_configured_message(self) -> str | None:
+        return None
+
+    def unavailable_reason(self, symbol: str) -> str | None:
+        """Why a symbol this provider would normally serve is not available, if so."""
+        return None
+
+    def usage(self) -> object | None:
+        """Request budget usage, for providers with quotas."""
+        return None
 
     @abstractmethod
     def supported_symbols(self) -> tuple[str, ...]:

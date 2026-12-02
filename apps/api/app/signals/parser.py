@@ -13,7 +13,13 @@ import re
 import unicodedata
 from decimal import ROUND_HALF_UP, Decimal
 
-from app.instruments import INSTRUMENTS, Instrument, find_instruments
+from app.instruments import (
+    INSTRUMENTS,
+    NOT_SUPPORTED_YET,
+    Instrument,
+    find_instruments,
+    find_not_supported,
+)
 from app.signals.models import InstrumentInfo, Issue, ParsedSignal, TakeProfit
 
 _NUM = r"(?:\d[\d,]*(?:\.\d+)?|\.\d+)"
@@ -159,6 +165,18 @@ class _Parser:
             return next(inst for inst, _, _ in hits if inst.symbol == symbols[0])
 
         supported = ", ".join(i.symbol for i in INSTRUMENTS)
+        not_yet = find_not_supported(self.text)
+        if not_yet:
+            for _, start, end in not_yet:
+                self._mask(start, end)
+            symbol = not_yet[0][0]
+            self._error(
+                "instrument_not_supported_yet",
+                f"{symbol} ({NOT_SUPPORTED_YET[symbol][0]}) is not supported yet. "
+                f"Supported: {supported}.",
+                "instrument",
+            )
+            return None
         unknown = _UNKNOWN_PAIR_RE.search(self.text)
         if unknown:
             self._error(
@@ -402,6 +420,7 @@ class _Parser:
                     price_decimals=instrument.price_decimals,
                     contract_size=instrument.contract_size,
                     contract_size_assumed=instrument.contract_size_assumed,
+                    contract_size_source=instrument.contract_size_source,
                 )
                 if instrument
                 else None

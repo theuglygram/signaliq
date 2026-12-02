@@ -11,13 +11,21 @@ import {
   getPrice,
   type MarketInfo,
   type MarketsResponse,
+  type MarketSession,
   type PriceResponse,
+  type ProviderStatus,
   syncCandles,
   TIMEFRAMES,
 } from "@/lib/markets";
 
-const PRICE_REFRESH_MS = 15_000;
+// Never poll faster than the API reuses a price; each Twelve Data fetch costs a credit.
+const MIN_PRICE_REFRESH_MS = 15_000;
 const SYNC_LIMIT = 1000;
+
+const PROVIDER_LABELS: Record<string, string> = {
+  binance: "Binance",
+  twelvedata: "Twelve Data",
+};
 
 type Load<T> =
   | { state: "loading" }
@@ -28,14 +36,22 @@ function toFailure(err: unknown): ApiFailure {
   return err instanceof ApiFailure ? err : new ApiFailure("server", "Unexpected error.");
 }
 
+function providerLabel(name: string | null): string {
+  return name ? (PROVIDER_LABELS[name] ?? name) : "—";
+}
+
 function FailureBox({ failure, title }: { failure: ApiFailure; title?: string }) {
   const heading =
     title ??
     (failure.kind === "offline"
       ? "API offline"
-      : failure.kind === "provider"
-        ? "Market data provider error"
-        : "Request failed");
+      : failure.code === "provider_not_configured"
+        ? "API key missing"
+        : failure.code === "provider_daily_limit"
+          ? "Daily request budget used up"
+          : failure.kind === "provider"
+            ? "Market data provider error"
+            : "Request failed");
   return (
     <div role="alert" className="rounded-md border border-down/40 bg-down-soft px-3 py-2.5">
       <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-down">{heading}</p>
@@ -44,13 +60,30 @@ function FailureBox({ failure, title }: { failure: ApiFailure; title?: string })
   );
 }
 
-function PricePanel({ symbol }: { symbol: string }) {
+function MarketBadge({ market }: { market: MarketSession | null }) {
+  if (!market) return null;
+  return market.open ? (
+    <span className="rounded border border-up/40 bg-up-soft px-2 py-0.5 text-[11px] text-up">
+      Market open
+    </span>
+  ) : (
+    <span className="rounded border border-warn/40 bg-warn/10 px-2 py-0.5 text-[11px] text-warn">
+      Market closed
+    </span>
+  );
+}
+
+function PricePanel({ market }: { market: MarketInfo }) {
+  const { symbol } = market;
   const [price, setPrice] = useState<Load<PriceResponse>>({ state: "loading" });
+  const isOpen = market.market?.open ?? true;
+  const refreshMs = Math.max(MIN_PRICE_REFRESH_MS, (market.price_ttl_seconds ?? 0) * 1000);
 
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
     const run = async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         const data = await getPrice(symbol, controller.signal);
         if (active) setPrice({ state: "ok", data });
@@ -59,13 +92,14 @@ function PricePanel({ symbol }: { symbol: string }) {
       }
     };
     run();
-    const id = setInterval(run, PRICE_REFRESH_MS);
+    // A closed market's price cannot change: fetch once, don't spend credits polling.
+    const id = isOpen ? setInterval(run, refreshMs) : undefined;
     return () => {
       active = false;
       controller.abort();
-      clearInterval(id);
+      if (id) clearInterval(id);
     };
-  }, [symbol]);
+  }, [symbol, isOpen, refreshMs]);
 
   if (price.state === "loading") {
     return <p className="text-sm text-ink-muted">Loading price…</p>;
@@ -79,10 +113,14 @@ function PricePanel({ symbol }: { symbol: string }) {
     );
   }
   const p = price.data;
+  const closed = !p.market.open;
   return (
     <div>
       <p className="num text-2xl font-medium tracking-tight text-ink">
-        {p.price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        {p.price.toLocaleString("en-US", {
+          minimumFractionDigits: market.price_decimals,
+          maximumFractionDigits: market.price_decimals,
+        })}
         <span className="ml-2 font-sans text-xs font-normal text-ink-faint">
           {p.source.quote_currency}
         </span>
@@ -90,12 +128,17 @@ function PricePanel({ symbol }: { symbol: string }) {
       <p className="mt-1 text-xs text-ink-muted">
         {p.source.label} · {p.provider_symbol} · fetched{" "}
         <span className="num">{formatUtc(p.fetched_at, true)}</span>
+        {p.cached && <span className="text-ink-faint"> (reused)</span>}
       </p>
+      {closed && p.market.note && (
+        <p className="mt-1.5 text-xs text-warn">{p.market.note}</p>
+      )}
     </div>
   );
 }
 
-function CoverageTable({ symbol }: { symbol: string }) {
+function CoverageTable({ market }: { market: MarketInfo }) {
+  const { symbol } = market;
   const [coverage, setCoverage] = useState<Load<CoverageResponse>>({ state: "loading" });
   const [syncing, setSyncing] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<ApiFailure | null>(null);
@@ -138,6 +181,7 @@ function CoverageTable({ symbol }: { symbol: string }) {
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-ink-faint">
           Closed candles cached locally (UTC). In-progress candles are never stored.
+          {market.market && " Weekend closures are not counted as gaps."}
         </p>
         <button
           type="button"
@@ -148,6 +192,12 @@ function CoverageTable({ symbol }: { symbol: string }) {
           {syncing ? `Syncing ${syncing}…` : `Sync latest ${SYNC_LIMIT.toLocaleString("en-US")}`}
         </button>
       </div>
+      {market.provider === "twelvedata" && (
+        <p className="mb-2 text-xs text-ink-faint">
+          A first sync uses about 12 Twelve Data requests and can take a minute or two (8 per
+          minute). Cached candles cost nothing.
+        </p>
+      )}
 
       {syncError && (
         <div className="mb-2">
@@ -203,32 +253,128 @@ function CoverageTable({ symbol }: { symbol: string }) {
   );
 }
 
-function ConnectedMarket({ market }: { market: MarketInfo }) {
+function MarketHeader({ market }: { market: MarketInfo }) {
   return (
-    <section
-      aria-labelledby={`market-${market.symbol}`}
-      className="rounded-lg border border-line bg-panel"
-    >
-      <div className="flex h-10 items-center justify-between border-b border-line px-4">
-        <h2 id={`market-${market.symbol}`} className="num text-[13px] font-medium text-ink">
-          {market.symbol}
-          <span className="ml-2 font-sans text-xs font-normal text-ink-faint">
-            {market.display_name}
-          </span>
-        </h2>
+    <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
+      <h2 id={`market-${market.symbol}`} className="num text-[13px] font-medium text-ink">
+        {market.symbol}
+        <span className="ml-2 font-sans text-xs font-normal text-ink-faint">
+          {market.display_name}
+        </span>
+      </h2>
+      <div className="flex flex-wrap items-center gap-2">
+        <MarketBadge market={market.market} />
         <span className="rounded border border-line-strong px-2 py-0.5 text-[11px] text-ink-muted">
-          {market.source?.label}
+          {market.source?.label ?? providerLabel(market.provider)}
         </span>
       </div>
+    </div>
+  );
+}
+
+function ContractSize({ market }: { market: MarketInfo }) {
+  const override = market.contract_size_source === "override";
+  return (
+    <p className="text-xs text-ink-muted">
+      1 lot = <span className="num">{market.contract_size.toLocaleString("en-US")}</span> units{" "}
+      <span className={override ? "text-ink" : "text-warn"}>
+        ({override ? "your override" : "assumed default"})
+      </span>
+    </p>
+  );
+}
+
+function ConnectedMarket({ market }: { market: MarketInfo }) {
+  const closed = market.market && !market.market.open;
+  return (
+    <section aria-labelledby={`market-${market.symbol}`} className="rounded-lg border border-line bg-panel">
+      <MarketHeader market={market} />
       <div className="grid gap-5 p-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="space-y-3">
-          <PricePanel symbol={market.symbol} />
-          {market.source && (
-            <p className="text-xs leading-relaxed text-warn">{market.source.caveat}</p>
+          <PricePanel market={market} />
+          {closed && market.market?.note && (
+            <p role="status" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn">
+              {market.market.note}
+            </p>
           )}
+          <p className="text-xs text-ink-muted">
+            Last {market.last_candle_timeframe} candle:{" "}
+            <span className="num">{formatUtc(market.last_candle_at)}</span>
+          </p>
+          <ContractSize market={market} />
+          {market.source && <p className="text-xs leading-relaxed text-warn">{market.source.caveat}</p>}
         </div>
-        <CoverageTable symbol={market.symbol} />
+        <CoverageTable market={market} />
       </div>
+    </section>
+  );
+}
+
+function NotConfiguredMarket({ market }: { market: MarketInfo }) {
+  return (
+    <section aria-labelledby={`market-${market.symbol}`} className="rounded-lg border border-line bg-panel">
+      <MarketHeader market={market} />
+      <div className="p-4">
+        <div role="alert" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2.5">
+          <p className="text-[11px] font-medium uppercase tracking-[0.12em] text-warn">
+            {providerLabel(market.provider)} API key missing
+          </p>
+          <p className="mt-1 text-[13px] text-ink">{market.message}</p>
+          <p className="mt-1 text-xs text-ink-muted">No prices or candles are shown until the key is set.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ProvidersPanel({ providers }: { providers: ProviderStatus[] }) {
+  return (
+    <section aria-labelledby="providers" className="rounded-lg border border-line bg-panel">
+      <div className="flex h-10 items-center border-b border-line px-4">
+        <h2 id="providers" className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+          Data providers
+        </h2>
+      </div>
+      <ul>
+        {providers.map((p) => {
+          const u = p.usage;
+          const pct = u ? Math.min(100, (u.used_today / u.daily_limit) * 100) : 0;
+          return (
+            <li key={p.name} className="border-b border-line/70 px-4 py-2.5 last:border-b-0">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="text-[13px] text-ink">{providerLabel(p.name)}</span>
+                <span className={`text-xs ${p.configured ? "text-ink-faint" : "text-warn"}`}>
+                  {p.configured ? (u ? "API key set" : "no key needed") : "API key missing"}
+                </span>
+                {u && (
+                  <span className="num ml-auto text-xs text-ink-muted" aria-label={`${providerLabel(p.name)} usage today`}>
+                    {u.used_today.toLocaleString("en-US")} / {u.daily_limit.toLocaleString("en-US")} requests today ·{" "}
+                    {u.per_minute_limit}/min
+                  </span>
+                )}
+              </div>
+              {u && (
+                <>
+                  <div className="mt-1.5 h-1 overflow-hidden rounded bg-inset">
+                    <div
+                      className={`h-full ${u.exhausted ? "bg-down" : pct > 80 ? "bg-warn" : "bg-up"}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-ink-faint">
+                    {u.exhausted ? "Daily budget used up. " : ""}Resets {formatUtc(u.resets_at)}. {u.note}
+                  </p>
+                </>
+              )}
+              {p.last_error_code && (
+                <p className="mt-1 text-[11px] text-down">
+                  Last error {formatUtc(p.last_error_at)}: {p.last_error_message}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }
@@ -249,37 +395,42 @@ export function MarketsView() {
   if (markets.state === "loading") return <p className="text-sm text-ink-muted">Loading markets…</p>;
   if (markets.state === "error") return <FailureBox failure={markets.failure} />;
 
-  const connected = markets.data.instruments.filter((m) => m.status === "connected");
-  const notConnected = markets.data.instruments.filter((m) => m.status !== "connected");
+  const shown = markets.data.instruments.filter((m) => m.status !== "not_connected");
+  const notConnected = markets.data.instruments.filter((m) => m.status === "not_connected");
 
   return (
     <div className="flex flex-col gap-4">
-      {connected.map((m) => (
-        <ConnectedMarket key={m.symbol} market={m} />
-      ))}
+      <ProvidersPanel providers={markets.data.providers} />
 
-      <section aria-labelledby="not-connected" className="rounded-lg border border-line bg-panel">
-        <div className="flex h-10 items-center border-b border-line px-4">
-          <h2
-            id="not-connected"
-            className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted"
-          >
-            Not connected yet
-          </h2>
-        </div>
-        <ul>
-          {notConnected.map((m) => (
-            <li
-              key={m.symbol}
-              className="flex flex-wrap items-baseline gap-x-3 border-b border-line/70 px-4 py-2 last:border-b-0"
-            >
-              <span className="num text-[13px] text-ink">{m.symbol}</span>
-              <span className="text-xs text-ink-faint">{m.display_name}</span>
-              <span className="ml-auto text-xs text-ink-faint">No data yet</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {shown.map((m) =>
+        m.status === "connected" ? (
+          <ConnectedMarket key={m.symbol} market={m} />
+        ) : (
+          <NotConfiguredMarket key={m.symbol} market={m} />
+        ),
+      )}
+
+      {notConnected.length > 0 && (
+        <section aria-labelledby="not-connected" className="rounded-lg border border-line bg-panel">
+          <div className="flex h-10 items-center border-b border-line px-4">
+            <h2 id="not-connected" className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
+              Not connected
+            </h2>
+          </div>
+          <ul>
+            {notConnected.map((m) => (
+              <li key={m.symbol} className="border-b border-line/70 px-4 py-2 last:border-b-0">
+                <div className="flex flex-wrap items-baseline gap-x-3">
+                  <span className="num text-[13px] text-ink">{m.symbol}</span>
+                  <span className="text-xs text-ink-faint">{m.display_name}</span>
+                  <span className="ml-auto text-xs text-ink-faint">No data</span>
+                </div>
+                {m.message && <p className="mt-1 text-xs text-ink-muted">{m.message}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }

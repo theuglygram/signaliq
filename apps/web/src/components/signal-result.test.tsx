@@ -115,7 +115,7 @@ describe("SignalResult", () => {
     expect(screen.getByText("+$1,400.00")).toBeTruthy();
     expect(screen.getByText("1:2.00")).toBeTruthy();
     expect(screen.getByText(/Assumed contract size/)).toBeTruthy();
-    expect(screen.getByText(/arrives in Step 3/)).toBeTruthy();
+    expect(screen.getByText(/similar setups appear below/)).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

@@ -1,3 +1,9 @@
+import os
+
+# Tests use the built-in contract sizes, never the user's local override file.
+# (Set before any app module is imported.)
+os.environ["SIGNALIQ_INSTRUMENTS_OVERRIDE_FILE"] = ""
+
 import pytest
 
 

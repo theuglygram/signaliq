@@ -11,25 +11,60 @@ export type Source = {
   caveat: string;
 };
 
+export type MarketSession = {
+  open: boolean;
+  calendar: string;
+  closed_since: string | null;
+  reopens_at: string | null;
+  next_close: string | null;
+  note: string | null;
+};
+
+export type MarketStatus = "connected" | "not_configured" | "not_connected";
+
 export type MarketInfo = {
   symbol: string;
   display_name: string;
-  status: "connected" | "not_connected";
+  status: MarketStatus;
   message: string | null;
+  provider: string | null;
   provider_symbol: string | null;
   source: Source | null;
   timeframes: Timeframe[];
+  market: MarketSession | null;
+  last_candle_timeframe: Timeframe;
+  last_candle_at: string | null;
+  price_ttl_seconds: number | null;
+  price_decimals: number;
+  contract_size: number;
+  contract_size_source: "default" | "override";
+};
+
+export type ProviderUsage = {
+  day: string;
+  used_today: number;
+  daily_limit: number;
+  per_minute_limit: number;
+  used_last_minute: number;
+  exhausted: boolean;
+  resets_at: string;
+  note: string;
+};
+
+export type ProviderStatus = {
+  name: string;
+  configured: boolean;
+  message: string | null;
+  base_url: string | null;
+  last_success_at: string | null;
+  last_error_code: string | null;
+  last_error_message: string | null;
+  last_error_at: string | null;
+  usage: ProviderUsage | null;
 };
 
 export type MarketsResponse = {
-  provider: {
-    name: string;
-    base_url: string | null;
-    last_success_at: string | null;
-    last_error_code: string | null;
-    last_error_message: string | null;
-    last_error_at: string | null;
-  };
+  providers: ProviderStatus[];
   instruments: MarketInfo[];
 };
 
@@ -42,6 +77,7 @@ export type PriceResponse = {
   cached: boolean;
   age_seconds: number;
   source: Source;
+  market: MarketSession;
 };
 
 export type TimeframeCoverage = {
@@ -59,6 +95,7 @@ export type CoverageResponse = {
   symbol: string;
   provider_symbol: string;
   source: Source;
+  market: MarketSession;
   timeframes: TimeframeCoverage[];
 };
 

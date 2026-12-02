@@ -366,12 +366,17 @@ def test_api_lists_markets(client: TestClient) -> None:
         "BTCUSD": "connected",
         "ETHUSD": "connected",
         "EURUSD": "not_connected",
+        "GBPUSD": "not_connected",
         "XAUUSD": "not_connected",
         "XAGUSD": "not_connected",
     }
     gold = next(m for m in body["instruments"] if m["symbol"] == "XAUUSD")
-    assert gold["source"] is None and "Not connected yet" in gold["message"]
-    assert body["provider"]["name"] == "binance"
+    assert gold["source"] is None and "No market-data provider" in gold["message"]
+    btc = next(m for m in body["instruments"] if m["symbol"] == "BTCUSD")
+    assert btc["market"]["open"] is True and btc["market"]["calendar"] == "24x7"
+    assert btc["contract_size_source"] == "default"
+    assert [p["name"] for p in body["providers"]] == ["binance"]
+    assert body["providers"][0]["usage"] is None
 
 
 def test_api_price(client: TestClient) -> None:
@@ -423,7 +428,7 @@ def test_api_rate_limit_error_format(client: TestClient, fake: FakeBinance) -> N
     assert error["request_id"]
     # Provider status reflects the failure, and no price is invented.
     markets = client.get("/markets").json()
-    assert markets["provider"]["last_error_code"] == "provider_rate_limited"
+    assert markets["providers"][0]["last_error_code"] == "provider_rate_limited"
 
 
 def test_api_geo_block_error_format(client: TestClient, fake: FakeBinance) -> None:

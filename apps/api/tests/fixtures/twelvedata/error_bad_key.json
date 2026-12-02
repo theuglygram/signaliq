@@ -1,0 +1,9 @@
+{
+ "_fixture": "TEST FIXTURE ONLY: real Twelve Data response recorded 2026-12-01 (API key not included), trimmed. Used only to test parsing; never as market data.",
+ "status_code": 401,
+ "response": {
+  "code": 401,
+  "message": "**apikey** parameter is incorrect or not specified. You can get your free API key instantly following this link: https://twelvedata.com/pricing. If you believe that everything is correct, you can contact us at https://twelvedata.com/contact/customer",
+  "status": "error"
+ }
+}

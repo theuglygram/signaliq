@@ -25,6 +25,8 @@ class InstrumentInfo(BaseModel):
     price_decimals: int
     contract_size: Num
     contract_size_assumed: bool
+    # "default" (assumed) or "override" (from apps/api/instruments.override.json)
+    contract_size_source: str = "default"
 
 
 class TakeProfit(BaseModel):

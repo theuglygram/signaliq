@@ -48,3 +48,22 @@ class ProviderRateLimitedError(ProviderError):
             headers={"Retry-After": str(retry_after_s)},
         )
         self.retry_after_s = retry_after_s
+
+
+class ProviderNotConfiguredError(ProviderError):
+    """The provider needs an API key (or other setting) that is not set."""
+
+    status_code = 503
+    code = "provider_not_configured"
+
+
+class ProviderAuthError(ProviderError):
+    """The provider rejected our credentials. The key itself is never included."""
+
+    code = "provider_auth_failed"
+
+
+class ProviderDailyLimitError(ProviderRateLimitedError):
+    """Our daily request budget for this provider is used up."""
+
+    code = "provider_daily_limit"

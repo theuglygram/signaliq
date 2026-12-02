@@ -1,0 +1,7 @@
+{
+ "_fixture": "TEST FIXTURE ONLY: real Twelve Data response recorded 2026-12-01 (API key not included), trimmed. Used only to test parsing; never as market data.",
+ "status_code": 200,
+ "response": {
+  "price": "3609.97798"
+ }
+}

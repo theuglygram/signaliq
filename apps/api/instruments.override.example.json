@@ -1,0 +1,11 @@
+{
+  "_readme": "Copy to instruments.override.json (git-ignored) and edit. contract_sizes = units of the underlying per 1.00 lot, from your broker's contract specification. spread_points = your broker's typical spread in PRICE units (e.g. 0.30 for gold, 0.00012 for EURUSD, 15 for BTC); with no value the odds say 'spread not included'. Only list what you want to change. Restart the API after editing.",
+  "contract_sizes": {
+    "XAUUSD": 100,
+    "EURUSD": 100000
+  },
+  "spread_points": {
+    "XAUUSD": 0.3,
+    "EURUSD": 0.00012
+  }
+}

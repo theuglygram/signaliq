@@ -1,15 +1,21 @@
 """SQLite cache of CLOSED candles (stdlib sqlite3).
 
-Two tables:
+Two tables, kept separate on purpose:
 - candles:  one row per (symbol, timeframe, open_time). Only closed candles are ever
             written; the provider filters by its own server clock.
-- coverage: merged [start, end] open-time ranges already fetched from the provider.
-            A missing candle inside a covered range is a real exchange gap and is
-            not re-fetched; anything outside coverage is fetched on demand.
+- coverage: merged [start, end] open-time ranges already fetched from the provider,
+            INCLUDING ranges that returned no candles. A missing candle inside a
+            covered range is never re-fetched: it is either a market closure (forex
+            and metals weekends, see sessions.py) or a real exchange outage (BTC gaps).
+            Whether a gap counts as "missing data" is decided by the session calendar,
+            not by the cache. Anything outside coverage is fetched on demand, and a
+            new fetch that touches an existing range extends it (ranges are merged).
 
 Prices are stored as REAL (float64), matching the DataFrame dtype; see candles.py.
+volume is NULL when the provider does not report it (read back as NaN).
 """
 
+import math
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -28,7 +34,7 @@ CREATE TABLE IF NOT EXISTS candles (
     high       REAL    NOT NULL,
     low        REAL    NOT NULL,
     close      REAL    NOT NULL,
-    volume     REAL    NOT NULL,
+    volume     REAL,
     PRIMARY KEY (symbol, timeframe, open_time)
 ) WITHOUT ROWID;
 
@@ -48,6 +54,7 @@ class CandleCache:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as conn, conn:
             conn.executescript(_SCHEMA)
+            _migrate_nullable_volume(conn)
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30)
@@ -101,7 +108,10 @@ class CandleCache:
             (frame["open_time"] >= covered_start) & (frame["open_time"] <= covered_end)
         ]
         rows = [
-            (symbol, timeframe.value, int(r.open_time), r.open, r.high, r.low, r.close, r.volume)
+            (
+                symbol, timeframe.value, int(r.open_time), r.open, r.high, r.low, r.close,
+                None if math.isnan(r.volume) else r.volume,
+            )
             for r in frame.itertuples(index=False)
         ]
         step = timeframe.ms
@@ -154,3 +164,23 @@ def _merge(ranges: list[tuple[int, int]], step: int) -> list[tuple[int, int]]:
         else:
             merged.append((s, e))
     return merged
+
+
+def _migrate_nullable_volume(conn: sqlite3.Connection) -> None:
+    """Step 3 caches declared volume NOT NULL; rebuild once so it can be NULL."""
+    cols = {row[1]: row for row in conn.execute("PRAGMA table_info(candles)")}
+    if not cols["volume"][3]:  # notnull flag already 0
+        return
+    conn.executescript(
+        """
+        CREATE TABLE candles_new (
+            symbol TEXT NOT NULL, timeframe TEXT NOT NULL, open_time INTEGER NOT NULL,
+            open REAL NOT NULL, high REAL NOT NULL, low REAL NOT NULL, close REAL NOT NULL,
+            volume REAL,
+            PRIMARY KEY (symbol, timeframe, open_time)
+        ) WITHOUT ROWID;
+        INSERT INTO candles_new SELECT * FROM candles;
+        DROP TABLE candles;
+        ALTER TABLE candles_new RENAME TO candles;
+        """
+    )

@@ -1,0 +1,9 @@
+{
+ "_fixture": "TEST FIXTURE ONLY: real Twelve Data response recorded 2026-12-01 (API key not included), trimmed. Used only to test parsing; never as market data.",
+ "status_code": 404,
+ "response": {
+  "code": 404,
+  "message": "This symbol is available starting with the Grow or Venture plan. Consider upgrading now at https://twelvedata.com/pricing",
+  "status": "error"
+ }
+}

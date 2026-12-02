@@ -12,6 +12,8 @@ export type InstrumentInfo = {
   price_decimals: number;
   contract_size: number;
   contract_size_assumed: boolean;
+  /** "override" when set in apps/api/instruments.override.json */
+  contract_size_source?: "default" | "override";
 };
 
 export type TakeProfit = {

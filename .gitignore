@@ -16,3 +16,6 @@ node_modules/
 
 # Logs
 *.log
+
+# Local instrument overrides (contract sizes); the example file is committed
+apps/api/instruments.override.json

@@ -111,7 +111,11 @@ function ContractSizeNote({ instrument }: { instrument: InstrumentInfo }) {
   return (
     <p className="text-xs leading-relaxed text-ink-muted">
       <span className={instrument.contract_size_assumed ? "text-warn" : "text-ink"}>
-        {instrument.contract_size_assumed ? "Assumed contract size: " : "Contract size: "}
+        {instrument.contract_size_assumed
+          ? "Assumed contract size: "
+          : instrument.contract_size_source === "override"
+            ? "Contract size (your override): "
+            : "Contract size: "}
       </span>
       1 lot = <span className="num">{plain(instrument.contract_size)}</span>{" "}
       {instrument.contract_size === 1 ? "unit" : "units"} of {instrument.symbol}.
@@ -259,8 +263,8 @@ export function SignalResult({ result }: { result: ParsedSignal }) {
         <IssueList kind="note" issues={result.notes} />
         {result.instrument && <ContractSizeNote instrument={result.instrument} />}
         <p className="text-xs text-ink-faint">
-          This is only what was read from your text. Market analysis (current price, trend,
-          probability) arrives in Step 3 and later.
+          This panel is what was read from your text. Market checks and historical hit rates of
+          similar setups appear below.
         </p>
       </div>
     </PanelShell>

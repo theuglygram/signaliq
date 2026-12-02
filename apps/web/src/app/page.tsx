@@ -6,7 +6,7 @@ export default function AnalyzePage() {
     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col">
       <PageHeader
         title="Analyze"
-        subtitle="Paste a trading signal and confirm how it was read. Market analysis arrives in Step 3."
+        subtitle="Paste a trading signal, confirm how it was read, and see factual checks against live market data."
       />
       <AnalyzeWorkspace />
     </div>
