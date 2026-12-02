@@ -81,6 +81,7 @@ def alt(kind="sl", verdict="above_break_even", ev=0.2, meaningful=False, entry=1
     stats = HitStats(
         n=1000, n_eff=50, hits=500, hit_rate=0.5, hit_ci=Interval(low=0.4, high=0.6), loss_rate=0.5,
         timeout_rate=0.0, break_even=0.33, reward_risk=2.0, ev_r=ev, ev_r_ci=None, ev_usd=None,
+        timeout_mean_r=None, ev_from_tp=None, ev_from_sl=None, ev_from_timeout=None,
         median_bars=5, median_bars_to_hit=5, ambiguous_share=0, mean_mfe_r=1, mean_mae_r=1, too_few=False,
     )
     return Alternative(
@@ -120,10 +121,42 @@ def test_action_skip_when_nothing_is_above_break_even() -> None:
     assert r.action == "skip" and r.action_label == "Skip"
 
 
-def test_near_break_even_with_positive_ev_is_not_skipped() -> None:
+def test_near_break_even_says_no_measurable_edge() -> None:
     r = decide([alt("original", verdict="near_break_even", ev=0.1), alt("sl", verdict="below_break_even", ev=-0.2)], 0.0)
-    assert r.action == "take_as_given"
-    assert any("Not clearly above break-even" in x for x in r.reasons)
+    assert r.action == "no_measurable_edge"
+    assert r.action_label == "No measurable edge either way"
+    assert any("includes break-even" in x for x in r.reasons)
+    assert r.disclaimer == "Based on historical hit rates, not a prediction."
+
+
+def test_skip_is_not_used_when_a_candidate_has_a_clearly_positive_ev() -> None:
+    """Hit rates below break-even, but one alternative's EV range is entirely above zero
+    (many trades still open at the horizon in profit): not "Skip"."""
+    o = alt("original", verdict="below_break_even", ev=0.07)
+    o.ev_r_ci = Interval(low=-0.06, high=0.2)
+    good = alt("sl", verdict="below_break_even", ev=0.3, label="SL 1 ATR")
+    good.ev_r_ci = Interval(low=0.07, high=0.5)
+    r = decide([o, good], 0.0)
+    assert r.action == "no_measurable_edge"
+    assert any("clearly above zero (SL 1 ATR)" in x for x in r.reasons)
+    # Without that alternative it is a Skip, and the reason does not claim anything false.
+    r2 = decide([o, alt("sl", verdict="below_break_even", ev=-0.1)], 0.0)
+    assert r2.action == "skip"
+    assert any("none had an average result clearly above zero" in x for x in r2.reasons)
+
+
+def test_take_as_given_only_when_above_break_even() -> None:
+    for verdict, ev in (("near_break_even", 0.9), ("below_break_even", 0.5), ("not_available", 0.3)):
+        r = decide([alt("original", verdict=verdict, ev=ev)], 0.0)
+        assert r.action != "take_as_given", verdict
+    assert decide([alt("original", verdict="above_break_even", ev=0.1)], 0.0).action == "take_as_given"
+
+
+def test_edge_reason_mentions_an_ev_range_that_includes_zero() -> None:
+    a = alt("original", verdict="near_break_even", ev=0.08)
+    a.stats.ev_r_ci = Interval(low=-0.1, high=0.25)
+    r = decide([a], 0.0)
+    assert any("includes zero" in x for x in r.reasons)
 
 
 def test_meaningful_entry_beats_meaningful_sl_when_its_ev_is_higher() -> None:
@@ -162,3 +195,12 @@ def test_build_suggestions_end_to_end() -> None:
     # Pure noise: nothing should pass the noise guard.
     assert not any(a.meaningful for a in rep.alternatives)
     assert np.isfinite(o.stats.n_eff)
+
+
+def test_no_duplicate_reasons() -> None:
+    o = alt("original", verdict="below_break_even", ev=0.07)
+    o.ev_r_ci = Interval(low=-0.06, high=0.2)
+    good = alt("sl", verdict="below_break_even", ev=0.3, label="SL 1 ATR")
+    good.ev_r_ci = Interval(low=0.07, high=0.5)
+    reasons = decide([o, good], 0.0).reasons
+    assert sum("out-of-sample improvement" in r for r in reasons) == 1

@@ -48,6 +48,7 @@ ACTION_LABELS = {
     "take_as_given": "Take as given",
     "take_with_changes": "Take with changes",
     "wait_for_better_entry": "Wait for a better entry",
+    "no_measurable_edge": "No measurable edge either way",
     "skip": "Skip",
 }
 LOT_STEP = Decimal("0.01")
@@ -252,6 +253,10 @@ def decide(alts: list[Alternative], poor_ev_r: float, split_at: int | None = Non
     level = None
 
     def bad(a: Alternative) -> bool:
+        # Break-even ignores trades still open at the horizon, so a candidate whose EV range
+        # is entirely above zero is never "bad", whatever its hit rate.
+        if a.ev_r_ci is not None and a.ev_r_ci.low > 0:
+            return False
         if a.verdict == "below_break_even":
             return True
         return a.verdict in ("near_break_even", "not_available") and (a.ev_r is None or a.ev_r <= poor_ev_r)
@@ -280,19 +285,31 @@ def decide(alts: list[Alternative], poor_ev_r: float, split_at: int | None = Non
             "difference outside both ranges, and it was better on both the earlier and the "
             "later part of history."
         )
+    elif original.verdict == "above_break_even":
+        action = "take_as_given"
+        reasons.append(o_desc)
+        reasons.append("The 95% range of the hit rate is above break-even.")
+        if len(alts) > 1:
+            reasons.append("No tested alternative was a clear, out-of-sample improvement.")
     elif all(bad(a) for a in alts):
         action = "skip"
         reasons.append(o_desc)
         reasons.append(
-            "Neither the signal nor any tested alternative was clearly above break-even with "
-            "a positive average result."
+            "Neither the signal nor any tested alternative had a hit rate clearly above "
+            "break-even, and none had an average result clearly above zero."
         )
     else:
-        action = "take_as_given"
+        action = "no_measurable_edge"
         reasons.append(o_desc)
-        if original.verdict != "above_break_even":
-            reasons.append("Not clearly above break-even; the average result is positive but uncertain.")
-        if len(alts) > 1:
+        reasons.append(_edge_reason(original))
+        positive = [a for a in alts[1:] if a.ev_r_ci is not None and a.ev_r_ci.low > 0]
+        if positive:
+            names = ", ".join(a.label for a in positive[:3])
+            reasons.append(
+                f"Some alternatives had an average result clearly above zero ({names}), but "
+                "none was a clear, out-of-sample improvement on the signal."
+            )
+        elif len(alts) > 1:
             reasons.append("No tested alternative was a clear, out-of-sample improvement.")
     return SuggestionsReport(
         available=True,
@@ -304,6 +321,23 @@ def decide(alts: list[Alternative], poor_ev_r: float, split_at: int | None = Non
         holdout_split_at=iso(split_at) if split_at is not None else None,
         alternatives=alts,
     )
+
+
+def _edge_reason(a: Alternative) -> str:
+    s = a.stats
+    if a.verdict == "below_break_even":
+        head = "The hit rate's 95% range is below break-even"
+    else:
+        head = "The hit rate's 95% range includes break-even"
+    tail = ""
+    if s.ev_r is not None and s.ev_r_ci is not None:
+        tail = (
+            f"; the average result {s.ev_r:+.2f}R per trade has a range of "
+            f"{s.ev_r_ci.low:+.2f}R to {s.ev_r_ci.high:+.2f}R"
+        )
+        if s.ev_r_ci.low <= 0 <= s.ev_r_ci.high:
+            tail += ", which includes zero"
+    return f"{head}{tail}. History does not separate this setup from a coin-flip at these odds."
 
 
 def _p(x: float | None) -> str:

@@ -9,6 +9,18 @@ from dataclasses import asdict, dataclass, field
 
 from app.market.timeframes import Timeframe
 
+STOP_FILL_POLICIES = ("close_beyond_sl", "conservative")
+STOP_FILL_NOTES = {
+    "close_beyond_sl": (
+        "Stop orders: on the fill bar the stop-loss counts only if the bar closes beyond "
+        "it (policy close_beyond_sl)."
+    ),
+    "conservative": (
+        "Stop orders: on the fill bar the stop-loss counts if the bar's range reaches it "
+        "(policy conservative)."
+    ),
+}
+
 
 def _tf_map(m15: int, h1: int, h4: int) -> dict[str, int]:
     return {"M15": m15, "H1": h1, "H4": h4}
@@ -33,6 +45,14 @@ class OddsConfig:
     trigger_window_bars: dict[str, int] = field(default_factory=lambda: _tf_map(96, 24, 6))
     # Largest horizon a request may ask for.
     max_horizon_bars: int = 500
+    # STOP orders (BUY STOP / SELL STOP): does the stop-loss count on the bar that fills
+    # the order?
+    #   "close_beyond_sl" (default): only if that bar CLOSES beyond the SL. The price was
+    #       moving toward the order, so the bar's far extreme normally came before the fill.
+    #   "conservative": if the bar's range reaches the SL at all (the earlier rule; it
+    #       counts some stop-outs that probably happened before the order existed).
+    # LIMIT orders always use the conservative rule.
+    stop_fill_bar_policy: str = "close_beyond_sl"
 
     # -- statistics ----------------------------------------------------------------------
     # z for 95% intervals (Wilson for rates, normal approximation for mean R).
@@ -81,6 +101,13 @@ class OddsConfig:
     validation_min_trials: int = 200
     # Fewer candles than this: "not validated" (the 30% test period would be too short).
     validation_min_candles: int = 2000
+
+    def __post_init__(self) -> None:
+        if self.stop_fill_bar_policy not in STOP_FILL_POLICIES:
+            raise ValueError(
+                f"stop_fill_bar_policy must be one of {STOP_FILL_POLICIES}, "
+                f"got {self.stop_fill_bar_policy!r}"
+            )
 
     def horizon(self, timeframe: Timeframe) -> int:
         return self.horizon_bars[timeframe.value]

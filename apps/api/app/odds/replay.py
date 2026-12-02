@@ -19,7 +19,8 @@ METHOD (one "trial" per historical bar i):
   whether it was touched before the fill). The stop counts on that bar for LIMIT orders
   if the bar's range reaches it (the dip that fills a limit can run on into the stop),
   but for STOP orders only if the bar CLOSES beyond it (the bar's far extreme came
-  before the price moved into the order). Both cases are flagged "ambiguous". The trade
+  before the price moved into the order) - policy "close_beyond_sl", the default; policy
+  "conservative" applies the range rule to stop orders too. Both cases are flagged "ambiguous". The trade
   then runs `horizon` more bars.
 - Spread (if set): bought at the ask, sold at the bid. With mid-price candles this means
   the target needs `spread` more favourable movement, the stop needs `spread` less
@@ -133,8 +134,11 @@ def simulate(
     entry_atr: float = 0.0,
     trigger_window: int = 0,
     spread_atr: float = 0.0,
+    stop_fill_policy: str = "close_beyond_sl",
 ) -> list[Outcomes]:
     """Replay every eligible bar; one Outcomes per target (all share the same SL)."""
+    if stop_fill_policy not in ("close_beyond_sl", "conservative"):
+        raise ValueError(f"unknown stop_fill_policy {stop_fill_policy!r}")
     if direction not in (1, -1):
         raise ValueError("direction must be +1 (buy) or -1 (sell)")
     if sl_atr <= 0 or horizon < 1:
@@ -178,14 +182,14 @@ def simulate(
     if side != 0:
         fav = fav.copy()
         fav[:, 0] = -np.inf  # target not counted on the trigger bar (conservative)
-        if side == direction:
+        if side == direction and stop_fill_policy == "close_beyond_sl":
             # STOP order: price was moving toward the order, so the trigger bar's adverse
             # extreme normally came BEFORE the fill. Only the close is known to be after
             # it, so the stop counts on that bar only if the close is beyond it.
             adv = adv.copy()
             adv[:, 0] = direction * (fill - cl[:, 0])
-        # LIMIT order: the move that fills the order can continue into the stop, so the
-        # bar's full adverse extreme counts (conservative).
+        # LIMIT orders (and STOP orders under the "conservative" policy): the bar's full
+        # adverse extreme counts, since the move that fills a limit can run into the stop.
 
     sl_hit = adv >= (dsl - spread)[:, None]
     first_sl = _first_true(sl_hit)

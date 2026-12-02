@@ -78,6 +78,11 @@ export type HitStats = {
   ev_r: number | null;
   ev_r_ci: Interval | null;
   ev_usd: number | null;
+  /** Exact EV breakdown: ev_r = ev_from_tp + ev_from_sl + ev_from_timeout. */
+  timeout_mean_r: number | null;
+  ev_from_tp: number | null;
+  ev_from_sl: number | null;
+  ev_from_timeout: number | null;
   median_bars: number | null;
   median_bars_to_hit: number | null;
   ambiguous_share: number | null;
@@ -107,6 +112,7 @@ export type OddsReport = {
   error_code: string | null;
   disclaimer: string;
   spread_note: string;
+  policy_note: string | null;
   params: {
     timeframe: string;
     horizon_bars: number;
@@ -119,6 +125,7 @@ export type OddsReport = {
     entry_distance_atr: number | null;
     spread_points: number;
     spread_included: boolean;
+    stop_fill_bar_policy: "close_beyond_sl" | "conservative";
     risk_usd: number | null;
     analyzed_at: string;
     candles: {
@@ -172,7 +179,12 @@ export type OddsReport = {
   timings_ms: Record<string, number>;
 };
 
-export type ActionLabel = "take_as_given" | "take_with_changes" | "wait_for_better_entry" | "skip";
+export type ActionLabel =
+  | "take_as_given"
+  | "take_with_changes"
+  | "wait_for_better_entry"
+  | "no_measurable_edge"
+  | "skip";
 
 export type Alternative = {
   kind: "original" | "sl" | "entry";

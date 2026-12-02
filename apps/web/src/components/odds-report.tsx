@@ -33,6 +33,7 @@ const ACTION: Record<ActionLabel, string> = {
   take_as_given: "border-up/40 bg-up-soft text-up",
   take_with_changes: "border-warn/40 bg-warn/10 text-warn",
   wait_for_better_entry: "border-warn/40 bg-warn/10 text-warn",
+  no_measurable_edge: "border-line-strong bg-panel-raised text-ink",
   skip: "border-down/40 bg-down-soft text-down",
 };
 
@@ -74,6 +75,34 @@ function RangeBar({ stats }: { stats: HitStats }) {
   );
 }
 
+/** EV per trade = target% x reward - stop% x 1R + open-at-horizon% x their average R. */
+export function EvBreakdown({ stats, compact = false }: { stats: HitStats; compact?: boolean }) {
+  if (stats.hit_rate === null || stats.ev_r === null) return null;
+  const t = stats.timeout_rate ?? 0;
+  const parts = (
+    <>
+      target {pct(stats.hit_rate)} × {stats.reward_risk.toFixed(2)}R − stop {pct(stats.loss_rate)} × 1R + open at
+      horizon {pct(t)} × {t > 0 ? rr(stats.timeout_mean_r) : "0R"} = {rr(stats.ev_r)}
+    </>
+  );
+  if (compact) {
+    return (
+      <span className="num block text-[11px] text-ink-faint" data-testid="ev-breakdown">
+        {parts}
+      </span>
+    );
+  }
+  return (
+    <div className="mt-1 text-xs text-ink-muted" data-testid="ev-breakdown">
+      <p className="num">EV per trade: {parts}</p>
+      <p className="mt-0.5 text-[11px] text-ink-faint">
+        Break-even {pct(stats.break_even)} assumes every trade that misses the target loses 1R. Trades still open at
+        the horizon are closed at their actual result, so EV can be positive below break-even (or negative above it).
+      </p>
+    </div>
+  );
+}
+
 function StatsBlock({ stats, title }: { stats: HitStats; title: string }) {
   return (
     <div>
@@ -94,6 +123,7 @@ function StatsBlock({ stats, title }: { stats: HitStats; title: string }) {
             {pct(stats.loss_rate)} · still open at the horizon {pct(stats.timeout_rate)} · average {rr(stats.ev_r)}
             {stats.ev_usd !== null && ` (${usd(stats.ev_usd)} at your lot)`}
           </p>
+          <EvBreakdown stats={stats} />
         </>
       )}
     </div>
@@ -103,7 +133,7 @@ function StatsBlock({ stats, title }: { stats: HitStats; title: string }) {
 function ExitTable({ levels, decimals }: { levels: ExitLevel[]; decimals: number }) {
   return (
     <div className="overflow-x-auto">
-      <table className="num w-full min-w-[64rem] text-[13px]" aria-label="Exit levels">
+      <table className="num w-full min-w-[76rem] text-[13px]" aria-label="Exit levels">
         <thead>
           <tr className="text-left text-[11px] text-ink-faint">
             <th scope="col" className="px-4 py-2 font-normal">Exit</th>
@@ -114,6 +144,7 @@ function ExitTable({ levels, decimals }: { levels: ExitLevel[]; decimals: number
             <th scope="col" className="px-2 py-2 text-right font-normal">Hit rate (95% range)</th>
             <th scope="col" className="px-2 py-2 text-right font-normal">Break-even</th>
             <th scope="col" className="px-2 py-2 text-right font-normal">EV R</th>
+            <th scope="col" className="px-2 py-2 text-right font-normal">Stop / open (avg R)</th>
             <th scope="col" className="px-2 py-2 text-right font-normal">EV $</th>
             <th scope="col" className="px-2 py-2 text-right font-normal">Median bars</th>
             <th scope="col" className="py-2 pl-3 pr-4 font-normal">Note</th>
@@ -131,7 +162,12 @@ function ExitTable({ levels, decimals }: { levels: ExitLevel[]; decimals: number
                 {lv.stats.too_few ? "too few" : `${pct(lv.stats.hit_rate)} (${pct(lv.stats.hit_ci.low)}–${pct(lv.stats.hit_ci.high)})`}
               </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink-muted">{pct(lv.stats.break_even)}</td>
-              <td className={`py-1.5 text-right ${(lv.stats.ev_r ?? 0) >= 0 ? "text-up" : "text-down"}`}>{rr(lv.stats.ev_r)}</td>
+              <td className={`whitespace-nowrap px-2 py-1.5 text-right ${(lv.stats.ev_r ?? 0) >= 0 ? "text-up" : "text-down"}`}>{rr(lv.stats.ev_r)}</td>
+              <td className="whitespace-nowrap px-2 py-1.5 text-right text-[11px] text-ink-muted">
+                {lv.stats.too_few
+                  ? "—"
+                  : `${pct(lv.stats.loss_rate)} / ${pct(lv.stats.timeout_rate)}${(lv.stats.timeout_rate ?? 0) > 0 ? ` (${rr(lv.stats.timeout_mean_r)})` : ""}`}
+              </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">{usd(lv.stats.ev_usd)}</td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right text-ink-muted">{lv.stats.median_bars_to_hit ?? "—"}</td>
               <td className="py-1.5 pl-3 pr-4 font-sans text-[11px]">
@@ -175,6 +211,11 @@ export function OddsSection({ odds, decimals }: { odds: OddsReport; decimals: nu
     >
       <div className="space-y-4 p-4">
         <OddsNote odds={odds} />
+        {odds.policy_note && (
+          <p className="text-xs text-ink-muted" data-testid="policy-note">
+            {odds.policy_note}
+          </p>
+        )}
         <div className="grid gap-5 md:grid-cols-2">
           <StatsBlock
             stats={odds.baseline}
@@ -200,6 +241,9 @@ export function OddsSection({ odds, decimals }: { odds: OddsReport; decimals: nu
                     {pct(cond.stats.hit_rate)} (range {pct(cond.stats.hit_ci.low)}–{pct(cond.stats.hit_ci.high)}), n{" "}
                     {cond.stats.n.toLocaleString("en-US")}, n_eff {Math.round(cond.stats.n_eff)}
                   </p>
+                ) : null}
+                {cond.available && cond.stats ? (
+                  <EvBreakdown stats={cond.stats} compact />
                 ) : null}
                 {cond.reason && <p className="mt-1 text-xs text-ink-muted">{cond.reason}</p>}
               </div>
@@ -269,9 +313,10 @@ function AlternativesTable({ alts, decimals }: { alts: Alternative[]; decimals: 
               </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">
                 {a.stats.too_few ? "too few" : `${pct(a.stats.hit_rate)} (${pct(a.stats.hit_ci.low)}–${pct(a.stats.hit_ci.high)})`}
+                {!a.stats.too_few && <EvBreakdown stats={a.stats} compact />}
               </td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">{a.p_triggered === null ? "—" : pct(a.p_triggered)}</td>
-              <td className={`py-1.5 text-right ${(a.ev_r ?? 0) >= 0 ? "text-up" : "text-down"}`}>{rr(a.ev_r)}</td>
+              <td className={`whitespace-nowrap px-2 py-1.5 text-right ${(a.ev_r ?? 0) >= 0 ? "text-up" : "text-down"}`}>{rr(a.ev_r)}</td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">{a.kind === "original" ? "—" : rr(a.delta_ev_r)}</td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">{a.risk_usd_at_signal_lot === null ? "—" : `$${a.risk_usd_at_signal_lot.toFixed(2)}`}</td>
               <td className="whitespace-nowrap px-2 py-1.5 text-right">{a.recommended_lot ?? "—"}</td>
@@ -288,11 +333,8 @@ function AlternativesTable({ alts, decimals }: { alts: Alternative[]; decimals: 
   );
 }
 
-/** Green only when the signal as given is clearly above break-even. */
+// "Take as given" is only ever used above break-even, so its banner can be green.
 function bannerClass(s: SuggestionsReport): string {
-  if (s.action === "take_as_given" && s.alternatives[0]?.verdict !== "above_break_even") {
-    return "border-line-strong bg-panel-raised text-ink";
-  }
   return s.action ? ACTION[s.action] : "";
 }
 

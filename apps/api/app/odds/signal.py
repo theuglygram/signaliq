@@ -16,7 +16,7 @@ from app.market.errors import ProviderError
 from app.market.router import iso
 from app.market.service import MarketDataService
 from app.market.timeframes import Timeframe
-from app.odds.config import OddsConfig
+from app.odds.config import STOP_FILL_NOTES, OddsConfig
 from app.odds.engine import (
     OddsUnavailable,
     SignalSpec,
@@ -120,6 +120,7 @@ def compute_signal_odds(
     report = OddsReport(
         available=True,
         spread_note=spread_note,
+        policy_note=STOP_FILL_NOTES[ocfg.stop_fill_bar_policy],
         params=OddsParams(
             timeframe=timeframe.value,
             horizon_bars=horizon,
@@ -132,6 +133,7 @@ def compute_signal_odds(
             entry_distance_atr=side_atr,
             spread_points=spread,
             spread_included=spread > 0,
+            stop_fill_bar_policy=ocfg.stop_fill_bar_policy,
             risk_usd=None if spec.risk_usd is None else round(spec.risk_usd, 2),
             analyzed_at=iso(analyzed_at_ms) or "",
             candles=CandlesUsed(

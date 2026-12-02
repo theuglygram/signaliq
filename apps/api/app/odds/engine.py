@@ -161,6 +161,7 @@ def replay(
         entry_atr=entry_distance_atr(ctx, order_type, entry, spec.live_price),
         trigger_window=ctx.trigger_window,
         spread_atr=spec.spread / ctx.atr_now,
+        stop_fill_policy=ctx.ocfg.stop_fill_bar_policy,
     )
 
 
@@ -186,6 +187,10 @@ def hit_stats(s: RateStats, risk_usd: float | None) -> HitStats:
         reward_risk=s.reward_risk,
         ev_r=_f(s.ev_r),
         ev_r_ci=ev_ci,
+        timeout_mean_r=_f(s.timeout_mean_r),
+        ev_from_tp=_f(s.ev_from_tp),
+        ev_from_sl=_f(s.ev_from_sl),
+        ev_from_timeout=_f(s.ev_from_timeout),
         ev_usd=(None if risk_usd is None or _f(s.ev_r) is None else round(s.ev_r * risk_usd, 2)),
         median_bars=_f(s.median_bars),
         median_bars_to_hit=_f(s.median_bars_to_hit),

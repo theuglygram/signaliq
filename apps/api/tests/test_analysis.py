@@ -291,6 +291,10 @@ def test_api_analyze_includes_odds_and_suggestions(client: TestClient, up) -> No
     assert params["timeframe"] == "H1" and params["horizon_bars"] == 48
     assert params["candles"]["count"] == 10_000
     assert params["candles"]["last_open_at"].endswith("Z") and params["analyzed_at"].endswith("Z")
+    assert params["stop_fill_bar_policy"] == "close_beyond_sl"
+    assert "policy close_beyond_sl" in odds["policy_note"]
+    b = odds["baseline"]
+    assert b["ev_r"] == pytest.approx(b["ev_from_tp"] + b["ev_from_sl"] + b["ev_from_timeout"], abs=1e-9)
     assert odds["reference_target"]["label"] == "TP1"
     base = odds["baseline"]
     assert {"n", "n_eff", "hit_rate", "hit_ci", "break_even", "ev_r", "ev_usd"} <= set(base)

@@ -57,7 +57,7 @@ It never executes trades and never connects to a trading account.
   Step 3b (Twelve Data provider for XAUUSD/GBPUSD/EURUSD, rate limiter, session-aware
   cache, GBPUSD, contract-size overrides), Step 5 (odds engine by historical replay,
   exit-level table, verdict, walk-forward validation, suggestions engine, UI).
-- NOT committed yet: Steps 4, 3b and 5 sit in the working tree (4 and 3b staged).
+- Step 5 patch (EV breakdown, "No measurable edge either way", stop_fill_bar_policy) is not committed yet.
 - Next: Step 6/7 (other instruments, polish).
 - Market data: BTCUSD/ETHUSD (Binance), XAUUSD/GBPUSD/EURUSD (Twelve Data).
   `/signals/analyze` works for all five. XAGUSD is "not connected" (Twelve Data plan)
@@ -214,8 +214,11 @@ to 00:00 UTC), `provider_not_configured` 503 (missing key), `provider_auth_faile
   bar i+horizon with its realised R. Pending: virtual order at the same ATR distance on the
   correct side, may trigger within the window, fills at the level or at the open on a gap;
   on the fill bar the target never counts; the SL counts for LIMIT orders if the range
-  reaches it, for STOP orders only if the bar CLOSES beyond it (the far extreme came
-  before the fill). Spread (override file `spread_points`, price units) is converted to
+  reaches it. For STOP orders it depends on `OddsConfig.stop_fill_bar_policy`:
+  `"close_beyond_sl"` (default) = only if the fill bar CLOSES beyond the SL (the bar's far
+  extreme normally came before the fill); `"conservative"` = if the bar's range reaches
+  it (the earlier rule). The active policy is in `odds.params.stop_fill_bar_policy` and
+  in `odds.policy_note` (shown under the odds in the UI). Spread (override file `spread_points`, price units) is converted to
   ATRs and applied as bid/ask on entry and exit; 0 = "spread not included".
   `trend_states()` = Step 4's trend rule at every bar using only bars <= i (tested
   against `classify_trend` on truncated history).
@@ -223,6 +226,11 @@ to 00:00 UTC), `provider_not_configured` 503 (missing key), `provider_auth_faile
   (overlapping trials are correlated); EV in R with a normal interval on n_eff;
   break-even = 1/(1+RR); pending: P(triggered), stats given triggered, and per-signal
   figures where an unfilled order is 0R.
+- EV breakdown (exact, tested): EV = TP% x RR - SL% x 1R + timeout% x mean timeout R
+  (`ev_from_tp`, `ev_from_sl`, `ev_from_timeout`, `timeout_mean_r` on every estimate,
+  shown in the UI). Break-even ignores timeouts, so a hit rate below break-even can have
+  a positive EV when trades still open at the horizon are on average in profit (e.g. the
+  BTC sell stop on 2026-12-02: 25% x 2R - 49% x 1R + 26% x +0.24R = +0.08R).
 - `engine.py`: reference target = TP1, else 2R (a neutral reference, not the best row).
   Conditional = trials with the same trend state as now (relative to direction); fewer
   than 100 -> "too few similar cases", baseline only. The verdict (above / not
@@ -243,9 +251,12 @@ to 00:00 UTC), `provider_not_configured` 503 (missing key), `provider_auth_faile
   "Meaningful improvement" = EV ranges do not overlap AND better on both the earlier part
   (trials ending before the 70% split) and the later part (starting after it). Equal-risk
   lot = original $ risk / (new SL distance x contract size), rounded DOWN to 0.01.
-  Action: Wait for a better entry / Take with changes (best meaningful alternative) >
-  Take as given (original above break-even, or not clearly so but EV > 0) > Skip (every
-  candidate below break-even, or not distinguishable with EV <= 0).
+  Action, in order: Wait for a better entry / Take with changes (best meaningful
+  alternative) > Take as given (ONLY when the original's verdict is above break-even) >
+  Skip (every candidate below break-even, or not distinguishable with EV <= 0; a
+  candidate whose EV range is entirely above zero never counts against it) > "No
+  measurable edge either way" (otherwise, e.g. near break-even; the reasons say whether
+  the hit-rate range includes break-even and the EV range includes zero).
 - `signal.py`: glue from the resolved signal; never raises for data problems.
 - Validation on H1, 2026-12-02 (10,000 candles each, 4,000 test setups): calibration error
   BTC 1.2, XAU 2.1, EUR 2.0 points; replay Brier slightly below the naive formula but NOT

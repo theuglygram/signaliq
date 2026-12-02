@@ -27,6 +27,14 @@ class RateStats:
     reward_risk: float
     ev_r: float  # mean realised R (timeouts at their realised R)
     ev_ci: tuple[float, float]
+    # EV decomposition (exact): ev_r = ev_from_tp + ev_from_sl + ev_from_timeout, where
+    # ev_from_tp = TP share x reward (R), ev_from_sl = -SL share x 1R, and
+    # ev_from_timeout = timeout share x timeout_mean_r. Break-even 1/(1+RR) ignores
+    # timeouts, so a hit rate below break-even can still have a positive EV.
+    timeout_mean_r: float
+    ev_from_tp: float
+    ev_from_sl: float
+    ev_from_timeout: float
     median_bars: float  # bars to resolution, all trials
     median_bars_to_hit: float  # bars to the target, winning trials only
     ambiguous_share: float
@@ -61,10 +69,13 @@ def summarize(o: Outcomes, cfg: OddsConfig, mask: np.ndarray | None = None) -> R
     n = int(keep.sum())
     be = break_even_rate(o.reward_risk)
     if n == 0:
+        nan = math.nan
         return RateStats(
-            0, 0.0, 0, math.nan, (0.0, 1.0), math.nan, math.nan, be, o.reward_risk,
-            math.nan, (-math.inf, math.inf), math.nan, math.nan, math.nan, math.nan,
-            math.nan, True,
+            n=0, n_eff=0.0, hits=0, hit_rate=nan, hit_ci=(0.0, 1.0), loss_rate=nan,
+            timeout_rate=nan, break_even=be, reward_risk=o.reward_risk, ev_r=nan,
+            ev_ci=(-math.inf, math.inf), timeout_mean_r=nan, ev_from_tp=nan, ev_from_sl=nan,
+            ev_from_timeout=nan, median_bars=nan, median_bars_to_hit=nan,
+            ambiguous_share=nan, mean_mfe_r=nan, mean_mae_r=nan, too_few=True,
         )
     hits = int((out == TP).sum())
     n_eff = n / max(1.0, float(bars.mean()))
@@ -82,6 +93,10 @@ def summarize(o: Outcomes, cfg: OddsConfig, mask: np.ndarray | None = None) -> R
         reward_risk=o.reward_risk,
         ev_r=ev,
         ev_ci=mean_interval(ev, float(r.std()), n_eff, cfg.z),
+        timeout_mean_r=float(r[out == TIMEOUT].mean()) if (out == TIMEOUT).any() else math.nan,
+        ev_from_tp=float(r[out == TP].sum() / n),
+        ev_from_sl=float(r[out == SL].sum() / n),
+        ev_from_timeout=float(r[out == TIMEOUT].sum() / n),
         median_bars=_nan_median(bars),
         median_bars_to_hit=_nan_median(bars[out == TP]),
         ambiguous_share=float(o.ambiguous[keep].mean()),

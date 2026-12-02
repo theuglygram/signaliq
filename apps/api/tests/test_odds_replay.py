@@ -283,3 +283,59 @@ def test_limit_order_fill_bar_counts_the_stop_conservatively() -> None:
                  entry_atr=1.0, trigger_window=5)[0]
     i = int(np.flatnonzero(o.index == 44)[0])
     assert o.outcome[i] == SL and o.bars[i] == 1 and o.ambiguous[i]
+
+
+# -- EV breakdown and stop-fill policy -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("order_type", "direction", "spread"),
+    [("MARKET", +1, 0.0), ("MARKET", -1, 0.1), ("SELL_STOP", -1, 0.0), ("BUY_LIMIT", +1, 0.05)],
+)
+def test_ev_equals_outcome_breakdown(order_type, direction, spread) -> None:
+    """EV = TP% x RR - SL% x 1R + timeout% x mean timeout R, exactly."""
+    rng = np.random.default_rng(21)
+    close = 1000 + np.cumsum(rng.normal(0.05 * direction, 2, 5000))
+    bars = Bars.from_frame(frame(close))
+    o = simulate(bars, direction, 1.5, [3.0], 24, order_type=order_type, entry_atr=1.0,
+                 trigger_window=12, spread_atr=spread)[0]
+    s = summarize(o, CFG)
+    assert s.timeout_rate > 0.01  # the timeout term is actually exercised
+    rr = 3.0 / 1.5
+    by_formula = s.hit_rate * rr - s.loss_rate * 1.0 + s.timeout_rate * s.timeout_mean_r
+    assert s.ev_r == pytest.approx(by_formula, abs=1e-12)
+    assert s.ev_r == pytest.approx(s.ev_from_tp + s.ev_from_sl + s.ev_from_timeout, abs=1e-12)
+    assert s.ev_from_tp == pytest.approx(s.hit_rate * rr)
+    assert s.ev_from_sl == pytest.approx(-s.loss_rate)
+
+
+def test_stop_fill_bar_policies() -> None:
+    """SELL STOP at 99, SL 100.5. The fill bar's high (101.5) came before the fill and
+    the bar closes at 98.8: a stop-out only under the conservative policy."""
+    df = flat(80)
+    df.loc[45, ["open", "high", "low", "close"]] = (100.0, 101.5, 98.6, 98.8)
+    kw = {"order_type": "SELL_STOP", "entry_atr": 1.0, "trigger_window": 5}
+    bars = Bars.from_frame(df)
+    new = simulate(bars, -1, 1.5, [2.0], 10, stop_fill_policy="close_beyond_sl", **kw)[0]
+    old = simulate(bars, -1, 1.5, [2.0], 10, stop_fill_policy="conservative", **kw)[0]
+    i = int(np.flatnonzero(new.index == 44)[0])
+    assert not (new.outcome[i] == SL and new.bars[i] == 1)
+    assert old.outcome[i] == SL and old.bars[i] == 1 and old.ambiguous[i]
+    # Limit orders behave the same under both policies.
+    df2 = flat(80)
+    df2.loc[45, ["open", "high", "low", "close"]] = (100.0, 100.4, 97.8, 100.0)
+    lim = {"order_type": "BUY_LIMIT", "entry_atr": 1.0, "trigger_window": 5}
+    a = simulate(Bars.from_frame(df2), +1, 1.0, [2.0], 10, stop_fill_policy="close_beyond_sl", **lim)[0]
+    b = simulate(Bars.from_frame(df2), +1, 1.0, [2.0], 10, stop_fill_policy="conservative", **lim)[0]
+    assert np.array_equal(a.outcome, b.outcome) and np.array_equal(a.r, b.r)
+    with pytest.raises(ValueError):
+        simulate(bars, -1, 1.5, [2.0], 10, stop_fill_policy="optimistic", **kw)
+
+
+def test_policy_config_is_validated() -> None:
+    from dataclasses import replace
+
+    assert CFG.stop_fill_bar_policy == "close_beyond_sl"
+    assert replace(CFG, stop_fill_bar_policy="conservative").stop_fill_bar_policy == "conservative"
+    with pytest.raises(ValueError):
+        replace(CFG, stop_fill_bar_policy="optimistic")

@@ -14,7 +14,9 @@ DISCLAIMER = "Historical hit rate of similar setups, not a prediction."
 SUGGESTION_DISCLAIMER = "Based on historical hit rates, not a prediction."
 
 VerdictLabel = Literal["above_break_even", "near_break_even", "below_break_even", "not_available"]
-ActionLabel = Literal["take_as_given", "take_with_changes", "wait_for_better_entry", "skip"]
+ActionLabel = Literal[
+    "take_as_given", "take_with_changes", "wait_for_better_entry", "no_measurable_edge", "skip"
+]
 
 
 class Interval(BaseModel):
@@ -35,6 +37,13 @@ class HitStats(BaseModel):
     ev_r: float | None
     ev_r_ci: Interval | None
     ev_usd: float | None  # at the signal's lot size (risk_usd x EV in R)
+    # Outcome breakdown of the EV (exact): ev_r = ev_from_tp + ev_from_sl + ev_from_timeout.
+    # ev_from_tp = hit_rate x reward_risk, ev_from_sl = -loss_rate x 1R,
+    # ev_from_timeout = timeout_rate x timeout_mean_r (trades still open at the horizon).
+    timeout_mean_r: float | None
+    ev_from_tp: float | None
+    ev_from_sl: float | None
+    ev_from_timeout: float | None
     median_bars: float | None
     median_bars_to_hit: float | None
     ambiguous_share: float | None
@@ -122,6 +131,7 @@ class OddsParams(BaseModel):
     entry_distance_atr: float | None
     spread_points: float
     spread_included: bool
+    stop_fill_bar_policy: str
     risk_usd: float | None
     analyzed_at: str
     candles: CandlesUsed
@@ -134,6 +144,7 @@ class OddsReport(BaseModel):
     error_code: str | None = None
     disclaimer: str = DISCLAIMER
     spread_note: str = NOTE_SPREAD_NOT_INCLUDED
+    policy_note: str | None = None  # how a stop order's fill bar is treated
     params: OddsParams | None = None
     reference_target: ExitLevel | None = None
     baseline: HitStats | None = None

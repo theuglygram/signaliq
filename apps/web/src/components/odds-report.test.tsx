@@ -20,7 +20,9 @@ function stats(over: Partial<HitStats> = {}): HitStats {
   return {
     n: 9_000, n_eff: 450, hits: 3_600, hit_rate: 0.4, hit_ci: { low: 0.355, high: 0.446 },
     loss_rate: 0.55, timeout_rate: 0.05, break_even: 1 / 3, reward_risk: 2, ev_r: 0.15,
-    ev_r_ci: { low: 0.02, high: 0.28 }, ev_usd: 105, median_bars: 9, median_bars_to_hit: 12,
+    ev_r_ci: { low: 0.02, high: 0.28 }, ev_usd: 105,
+    timeout_mean_r: -2.0, ev_from_tp: 0.8, ev_from_sl: -0.55, ev_from_timeout: -0.1,
+    median_bars: 9, median_bars_to_hit: 12,
     ambiguous_share: 0.01, mean_mfe_r: 1.1, mean_mae_r: 0.7, too_few: false, ...over,
   };
 }
@@ -38,10 +40,11 @@ function odds(over: Partial<OddsReport> = {}): OddsReport {
     available: true, reason: null, error_code: null,
     disclaimer: "Historical hit rate of similar setups, not a prediction.",
     spread_note: "Spread and slippage not included.",
+    policy_note: "Stop orders: on the fill bar the stop-loss counts only if the bar closes beyond it (policy close_beyond_sl).",
     params: {
       timeframe: "H1", horizon_bars: 48, trigger_window_bars: 24, atr_now: 480, entry: 58_000,
       stop_loss: 59_400, sl_distance: 1_400, sl_atr: 2.9, entry_distance_atr: 5.4, spread_points: 0,
-      spread_included: false, risk_usd: 700, analyzed_at: "2026-12-02T10:00:00.000Z",
+      spread_included: false, stop_fill_bar_policy: "close_beyond_sl", risk_usd: 700, analyzed_at: "2026-12-02T10:00:00.000Z",
       candles: { timeframe: "H1", count: 10_000, first_open_at: "2025-10-11T06:00:00.000Z",
         last_open_at: "2026-12-02T09:00:00.000Z", first_open_time: 1, last_open_time: 2 },
       config: {},
@@ -87,7 +90,8 @@ function alt(kind: Alternative["kind"], label: string, over: Partial<Alternative
 function suggestions(action: ActionLabel, over: Partial<SuggestionsReport> = {}): SuggestionsReport {
   const labels: Record<ActionLabel, string> = {
     take_as_given: "Take as given", take_with_changes: "Take with changes",
-    wait_for_better_entry: "Wait for a better entry", skip: "Skip",
+    wait_for_better_entry: "Wait for a better entry", no_measurable_edge: "No measurable edge either way",
+    skip: "Skip",
   };
   return {
     available: true, reason: null, action, action_label: labels[action], level: null, changes: [],
@@ -118,6 +122,22 @@ describe("OddsSection", () => {
       /within 1\.3 points over 4,000 test setups.*Trend context adds no measurable information here/,
     );
     expect(region.textContent).not.toMatch(/will win|probability of winning/i);
+  });
+
+  it("shows the EV breakdown for every estimate and the stop-fill policy", () => {
+    render(<OddsSection odds={odds()} decimals={2} />);
+    const region = screen.getByRole("region", { name: "Odds (historical)" });
+    const breakdowns = within(region).getAllByTestId("ev-breakdown");
+    // Headline estimate and the trend-matched estimate.
+    expect(breakdowns.length).toBe(2);
+    expect(breakdowns[0].textContent).toMatch(
+      /target 40% × 2\.00R − stop 55% × 1R \+ open at\s+horizon 5% × -2\.00R = \+0\.15R/,
+    );
+    expect(breakdowns[0].textContent).toMatch(/Break-even 33% assumes every trade that misses the target loses 1R/);
+    expect(within(region).getByTestId("policy-note").textContent).toMatch(/policy close_beyond_sl/);
+    // Exit table rows show stop / open shares and the open trades' average R.
+    const table = within(region).getByRole("table", { name: "Exit levels" });
+    expect(within(table).getAllByText("55% / 5% (-2.00R)").length).toBe(3);
   });
 
   it("shows the exit-level table with the best-EV level and break-even flags", () => {
@@ -180,6 +200,7 @@ describe("SuggestionsSection", () => {
     ["take_as_given", "Take as given"],
     ["take_with_changes", "Take with changes"],
     ["wait_for_better_entry", "Wait for a better entry"],
+    ["no_measurable_edge", "No measurable edge either way"],
     ["skip", "Skip"],
   ] as const)("shows the %s banner with reasons and the disclaimer", (action, label) => {
     const extra: Partial<SuggestionsReport> =
@@ -203,5 +224,7 @@ describe("SuggestionsSection", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows[0].textContent).toMatch(/As given/);
     expect(rows[1].textContent).toMatch(/SL 2 ATR.*\+0\.02R.*0\.35.*no.*No clear difference/);
+    // Each alternative shows its own EV breakdown.
+    expect(within(rows[1]).getByTestId("ev-breakdown").textContent).toMatch(/= \+0\.15R/);
   });
 });
